@@ -5,6 +5,7 @@ import {
   CheckSquare,
   Bell,
   User,
+  Users,
   ShieldCheck,
   ChevronRight,
 } from "lucide-react";
@@ -26,6 +27,11 @@ export function AppLayout() {
     "pimpinan_pondok",
     "bendahara",
     "admin_sekretariat",
+  ]);
+  const canManageAccounts = hasRole([
+    "pimpinan_pondok",
+    "admin_sekretariat",
+    "admin_it",
   ]);
 
   const visibleModules = PESANTREN_MODULES.filter((m) => {
@@ -78,6 +84,22 @@ export function AppLayout() {
               </NavLink>
             );
           })}
+
+          {canManageAccounts && (
+            <NavLink
+              to="/kelola-akun"
+              className={({ isActive }) =>
+                `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  isActive
+                    ? "bg-secondary text-white"
+                    : "text-slate-300 hover:bg-white/10 hover:text-white"
+                }`
+              }
+            >
+              <Users className="w-4 h-4 shrink-0" />
+              <span>Kelola Akun</span>
+            </NavLink>
+          )}
 
           <p className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Modul Sistem

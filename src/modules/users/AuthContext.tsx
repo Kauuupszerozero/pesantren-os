@@ -143,6 +143,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hasRole = useCallback(
     (allowed: RoleCode | RoleCode[]) => {
       const list = Array.isArray(allowed) ? allowed : [allowed];
+      // Admin IT memiliki akses penuh setara Pimpinan Pondok untuk seluruh modul operasional
+      if (
+        roles.some((r) => r.roleCode === "admin_it") &&
+        list.some((code) => code !== "wali_santri")
+      ) {
+        return true;
+      }
       return roles.some((r) => list.includes(r.roleCode));
     },
     [roles]

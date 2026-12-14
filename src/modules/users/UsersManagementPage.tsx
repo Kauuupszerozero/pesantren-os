@@ -1,0 +1,659 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { createClient } from "@supabase/supabase-js";
+import {
+  UserPlus,
+  Search,
+  Shield,
+  CheckCircle2,
+  XCircle,
+  Trash2,
+  RefreshCw,
+} from "lucide-react";
+import { supabase } from "../../lib/supabase";
+import { useAuth } from "./AuthContext";
+
+interface RoleOption {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+}
+
+interface DepartmentOption {
+  id: string;
+  code: string;
+  name: string;
+}
+
+interface AssignedRole {
+  id: string;
+  roleId: string;
+  roleCode: string;
+  roleName: string;
+  departmentId: string | null;
+  departmentName: string | null;
+}
+
+interface AccountItem {
+  id: string;
+  fullName: string;
+  email: string | null;
+  phone: string | null;
+  isActive: boolean;
+  roles: AssignedRole[];
+}
+
+interface RawUserRoleRow {
+  id: string;
+  user_id: string;
+  role_id: string;
+  department_id: string | null;
+  roles: { id: string; code: string; name: string } | null;
+  departments: { id: string; code: string; name: string } | null;
+}
+
+export function UsersManagementPage() {
+  const { user: currentUser, refreshProfile } = useAuth();
+
+  const [accounts, setAccounts] = useState<AccountItem[]>([]);
+  const [roleOptions, setRoleOptions] = useState<RoleOption[]>([]);
+  const [deptOptions, setDeptOptions] = useState<DepartmentOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [filterRole, setFilterRole] = useState("all");
+  const [message, setMessage] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  // Form tambah anggota baru
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newFullName, setNewFullName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newRoleId, setNewRoleId] = useState("");
+  const [newDeptId, setNewDeptId] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // State tambah/ubah jabatan pada user tertentu
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [assignRoleId, setAssignRoleId] = useState("");
+  const [assignDeptId, setAssignDeptId] = useState("");
+
+  const loadData = useCallback(async () => {
+    if (!supabase) return;
+    setLoading(true);
+
+    const [profilesRes, userRolesRes, rolesRes, deptsRes] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("id, full_name, email, phone, is_active")
+        .order("full_name", { ascending: true }),
+      supabase
+        .from("user_roles")
+        .select(
+          "id, user_id, role_id, department_id, roles(id, code, name), departments(id, code, name)"
+        ),
+      supabase
+        .from("roles")
+        .select("id, code, name, description")
+        .order("name", { ascending: true }),
+      supabase
+        .from("departments")
+        .select("id, code, name")
+        .order("name", { ascending: true }),
+    ]);
+
+    if (rolesRes.data) {
+      setRoleOptions(rolesRes.data);
+      if (!newRoleId && rolesRes.data.length > 0) {
+        setNewRoleId(rolesRes.data[0].id);
+      }
+      if (!assignRoleId && rolesRes.data.length > 0) {
+        setAssignRoleId(rolesRes.data[0].id);
+      }
+    }
+
+    if (deptsRes.data) {
+      setDeptOptions(deptsRes.data);
+    }
+
+    const roleMap = new Map<string, AssignedRole[]>();
+    if (userRolesRes.data) {
+      for (const row of userRolesRes.data as unknown as RawUserRoleRow[]) {
+        if (!row.roles) continue;
+        const list = roleMap.get(row.user_id) ?? [];
+        list.push({
+          id: row.id,
+          roleId: row.role_id,
+          roleCode: row.roles.code,
+          roleName: row.roles.name,
+          departmentId: row.department_id,
+          departmentName: row.departments?.name ?? null,
+        });
+        roleMap.set(row.user_id, list);
+      }
+    }
+
+    if (profilesRes.data) {
+      const mapped: AccountItem[] = profilesRes.data.map((p) => ({
+        id: p.id,
+        fullName: p.full_name || "(Tanpa Nama)",
+        email: p.email,
+        phone: p.phone,
+        isActive: Boolean(p.is_active),
+        roles: roleMap.get(p.id) ?? [],
+      }));
+      setAccounts(mapped);
+    }
+
+    setLoading(false);
+  }, [assignRoleId, newRoleId]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  const handleCreateAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
+    const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
+    if (!supabaseUrl || !supabaseAnonKey) {
+      setMessage({ type: "error", text: "Konfigurasi Supabase tidak ditemukan." });
+      return;
+    }
+
+    setSubmitting(true);
+    setMessage(null);
+
+    try {
+      // Gunakan client terpisah tanpa persistSession agar sesi admin saat ini tidak keluar
+      const tempClient = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      });
+
+      const { data: signUpData, error: signUpError } =
+        await tempClient.auth.signUp({
+          email: newEmail.trim(),
+          password: newPassword,
+          options: {
+            data: {
+              full_name: newFullName.trim(),
+            },
+          },
+        });
+
+      if (signUpError || !signUpData.user) {
+        setMessage({
+          type: "error",
+          text: signUpError?.message || "Gagal membuat akun baru.",
+        });
+        setSubmitting(false);
+        return;
+      }
+
+      const createdUserId = signUpData.user.id;
+
+      // Pastikan profil terisi lengkap
+      await supabase.from("profiles").upsert({
+        id: createdUserId,
+        full_name: newFullName.trim(),
+        email: newEmail.trim(),
+        phone: newPhone.trim() || null,
+        is_active: true,
+      });
+
+      // Tetapkan jabatan / role awal
+      if (newRoleId) {
+        await supabase.from("user_roles").insert({
+          user_id: createdUserId,
+          role_id: newRoleId,
+          department_id: newDeptId || null,
+        });
+      }
+
+      setMessage({
+        type: "success",
+        text: `Akun ${newFullName.trim()} berhasil dibuat. Jika opsi Confirm Email di Supabase masih aktif, konfirmasi akunnya di menu Authentication → Users.`,
+      });
+      setNewFullName("");
+      setNewEmail("");
+      setNewPassword("");
+      setNewPhone("");
+      setNewDeptId("");
+      setShowAddForm(false);
+      await loadData();
+    } catch {
+      setMessage({
+        type: "error",
+        text: "Terjadi kesalahan saat membuat akun baru.",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAssignRole = async (userId: string) => {
+    if (!supabase || !assignRoleId) return;
+    setMessage(null);
+
+    const { error } = await supabase.from("user_roles").upsert(
+      {
+        user_id: userId,
+        role_id: assignRoleId,
+        department_id: assignDeptId || null,
+      },
+      { onConflict: "user_id,role_id" }
+    );
+
+    if (error) {
+      setMessage({ type: "error", text: `Gagal menetapkan jabatan: ${error.message}` });
+      return;
+    }
+
+    setMessage({ type: "success", text: "Jabatan anggota berhasil diperbarui." });
+    setSelectedUserId(null);
+    await loadData();
+    if (userId === currentUser?.id) {
+      await refreshProfile();
+    }
+  };
+
+  const handleRemoveRole = async (userRoleId: string, userId: string) => {
+    if (!supabase) return;
+    setMessage(null);
+
+    const { error } = await supabase
+      .from("user_roles")
+      .delete()
+      .eq("id", userRoleId);
+
+    if (error) {
+      setMessage({ type: "error", text: `Gagal menghapus jabatan: ${error.message}` });
+      return;
+    }
+
+    setMessage({ type: "success", text: "Jabatan berhasil dihapus dari akun." });
+    await loadData();
+    if (userId === currentUser?.id) {
+      await refreshProfile();
+    }
+  };
+
+  const handleToggleActive = async (account: AccountItem) => {
+    if (!supabase) return;
+    if (account.id === currentUser?.id) {
+      setMessage({
+        type: "error",
+        text: "Tidak dapat menonaktifkan akun yang sedang Anda gunakan.",
+      });
+      return;
+    }
+
+    const { error } = await supabase
+      .from("profiles")
+      .update({ is_active: !account.isActive })
+      .eq("id", account.id);
+
+    if (error) {
+      setMessage({ type: "error", text: `Gagal mengubah status: ${error.message}` });
+      return;
+    }
+
+    setMessage({
+      type: "success",
+      text: `Akun ${account.fullName} kini ${!account.isActive ? "Aktif" : "Nonaktif"}.`,
+    });
+    await loadData();
+  };
+
+  const filteredAccounts = accounts.filter((acc) => {
+    const q = search.toLowerCase();
+    const matchSearch =
+      acc.fullName.toLowerCase().includes(q) ||
+      (acc.email ?? "").toLowerCase().includes(q);
+    const matchRole =
+      filterRole === "all" ||
+      acc.roles.some((r) => r.roleCode === filterRole);
+    return matchSearch && matchRole;
+  });
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold text-primary font-heading">
+            Kelola Akun & Jabatan
+          </h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Tambahkan akun anggota baru dan atur hak akses jabatan di sistem.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={loadData}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 bg-surface text-slate-700 hover:bg-slate-50"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Muat Ulang
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAddForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-secondary text-white hover:bg-secondary/90"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            {showAddForm ? "Tutup Form" : "Tambah Anggota"}
+          </button>
+        </div>
+      </div>
+
+      {/* Notifikasi Status */}
+      {message && (
+        <div
+          className={`rounded-xl px-4 py-3 text-xs border ${
+            message.type === "success"
+              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+              : "bg-red-50 text-red-700 border-red-200"
+          }`}
+        >
+          {message.text}
+        </div>
+      )}
+
+      {/* Form Tambah Anggota */}
+      {showAddForm && (
+        <form
+          onSubmit={handleCreateAccount}
+          className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3"
+        >
+          <h2 className="text-sm font-bold text-primary font-heading">
+            Buat Akun Anggota Baru
+          </h2>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Nama Lengkap *
+              </label>
+              <input
+                type="text"
+                required
+                value={newFullName}
+                onChange={(e) => setNewFullName(e.target.value)}
+                placeholder="Contoh: Ustadz Ahmad"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:border-secondary"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Email Login *
+              </label>
+              <input
+                type="email"
+                required
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="ahmad@pesantren.id"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:border-secondary"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Kata Sandi Awal * (min. 6 karakter)
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Minimal 6 karakter"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:border-secondary"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                No. HP / WhatsApp
+              </label>
+              <input
+                type="text"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="0812..."
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:border-secondary"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Jabatan / Role *
+              </label>
+              <select
+                value={newRoleId}
+                onChange={(e) => setNewRoleId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white focus:outline-none focus:border-secondary"
+              >
+                {roleOptions.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Bagian / Divisi (Opsional)
+              </label>
+              <select
+                value={newDeptId}
+                onChange={(e) => setNewDeptId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white focus:outline-none focus:border-secondary"
+              >
+                <option value="">-- Pilih Bagian --</option>
+                {deptOptions.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            Catatan: Agar akun baru bisa langsung login tanpa verifikasi email, pastikan pengaturan{" "}
+            <strong>Confirm email</strong> di Supabase Dashboard → Authentication → Providers → Email dalam kondisi nonaktif.
+          </p>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowAddForm(false)}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-600"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-primary text-white hover:bg-primary/90 disabled:opacity-60"
+            >
+              {submitting ? "Menyimpan..." : "Simpan Akun"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Filter & Pencarian */}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nama atau email anggota..."
+            className="w-full rounded-xl border border-slate-200 bg-surface pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-secondary"
+          />
+        </div>
+        <select
+          value={filterRole}
+          onChange={(e) => setFilterRole(e.target.value)}
+          className="rounded-xl border border-slate-200 bg-surface px-3 py-2 text-xs focus:outline-none focus:border-secondary"
+        >
+          <option value="all">Semua Jabatan</option>
+          {roleOptions.map((r) => (
+            <option key={r.id} value={r.code}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Daftar Akun */}
+      {loading ? (
+        <div className="bg-surface rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500">
+          Memuat daftar akun...
+        </div>
+      ) : filteredAccounts.length === 0 ? (
+        <div className="bg-surface rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500">
+          Tidak ada anggota yang cocok dengan pencarian.
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {filteredAccounts.map((acc) => (
+            <div
+              key={acc.id}
+              className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-bold text-primary font-heading">
+                      {acc.fullName}
+                    </h3>
+                    {acc.isActive ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <CheckCircle2 className="w-3 h-3" />
+                        Aktif
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                        <XCircle className="w-3 h-3" />
+                        Nonaktif
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {acc.email || "-"} {acc.phone ? `• ${acc.phone}` : ""}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedUserId((prev) =>
+                        prev === acc.id ? null : acc.id
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-primary/5 text-primary hover:bg-primary/10"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    Tambah / Ubah Jabatan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleActive(acc)}
+                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50"
+                  >
+                    {acc.isActive ? "Nonaktifkan" : "Aktifkan"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Badge Jabatan Saat Ini */}
+              <div className="flex flex-wrap gap-1.5">
+                {acc.roles.length === 0 ? (
+                  <span className="text-[11px] text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                    Belum memiliki jabatan / hak akses
+                  </span>
+                ) : (
+                  acc.roles.map((r) => (
+                    <span
+                      key={r.id}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-secondary/10 text-secondary border border-secondary/20"
+                    >
+                      <span>
+                        {r.roleName}
+                        {r.departmentName ? ` (${r.departmentName})` : ""}
+                      </span>
+                      <button
+                        type="button"
+                        title="Hapus jabatan ini"
+                        onClick={() => handleRemoveRole(r.id, acc.id)}
+                        className="text-slate-400 hover:text-red-600"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+
+              {/* Panel Pilih Jabatan Baru */}
+              {selectedUserId === acc.id && (
+                <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                  <select
+                    value={assignRoleId}
+                    onChange={(e) => setAssignRoleId(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                  >
+                    {roleOptions.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={assignDeptId}
+                    onChange={(e) => setAssignDeptId(e.target.value)}
+                    className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                  >
+                    <option value="">-- Tanpa Bagian Khusus --</option>
+                    {deptOptions.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleAssignRole(acc.id)}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-secondary text-white hover:bg-secondary/90"
+                  >
+                    Simpan Jabatan
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

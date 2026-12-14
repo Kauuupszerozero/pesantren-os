@@ -1,6 +1,7 @@
 export type RoleCode =
   | "pimpinan_pondok"
   | "admin_sekretariat"
+  | "admin_it"
   | "bendahara"
   | "kepala_bagian"
   | "ustaz_pengurus"

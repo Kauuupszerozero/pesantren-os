@@ -1,9 +1,10 @@
 import { Routes, Route, Link, Navigate } from "react-router-dom";
-import { ShieldAlert, ArrowRight } from "lucide-react";
+import { ShieldAlert, ArrowRight, Users } from "lucide-react";
 import { AppLayout } from "../components/layout/AppLayout";
 import { AuthProvider, useAuth } from "../modules/users/AuthContext";
 import { LoginPage } from "../modules/users/LoginPage";
 import { ProfilePage } from "../modules/users/ProfilePage";
+import { UsersManagementPage } from "../modules/users/UsersManagementPage";
 import { DashboardPage } from "../modules/dashboard/DashboardPage";
 import { TasksPage } from "../modules/dashboard/TasksPage";
 import { NotificationsPage } from "../modules/dashboard/NotificationsPage";
@@ -26,6 +27,11 @@ function ModuleDirectoryPage() {
     "bendahara",
     "admin_sekretariat",
   ]);
+  const canManageAccounts = hasRole([
+    "pimpinan_pondok",
+    "admin_sekretariat",
+    "admin_it",
+  ]);
 
   const modules = PESANTREN_MODULES.filter(
     (mod) => mod.path !== "/modul/keuangan" || canViewFinance
@@ -41,6 +47,28 @@ function ModuleDirectoryPage() {
           Pilih modul operasional pesantren di bawah ini.
         </p>
       </div>
+
+      {canManageAccounts && (
+        <Link
+          to="/kelola-akun"
+          className="bg-primary text-white rounded-2xl p-4 hover:bg-primary/95 transition flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-secondary flex items-center justify-center shrink-0">
+              <Users className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold font-heading">
+                Kelola Akun & Jabatan
+              </h2>
+              <p className="text-xs text-slate-300 mt-0.5">
+                Tambah akun anggota baru dan atur jabatan (termasuk Admin IT).
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="w-4 h-4 text-accent shrink-0" />
+        </Link>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {modules.map((mod) => (
@@ -99,6 +127,21 @@ export function AppRoutes() {
           <Route path="/tugas" element={<TasksPage />} />
           <Route path="/notifikasi" element={<NotificationsPage />} />
           <Route path="/profil" element={<ProfilePage />} />
+
+          <Route
+            path="/kelola-akun"
+            element={
+              <ProtectedRoute
+                allowedRoles={[
+                  "pimpinan_pondok",
+                  "admin_sekretariat",
+                  "admin_it",
+                ]}
+              >
+                <UsersManagementPage />
+              </ProtectedRoute>
+            }
+          />
 
           <Route
             path="/modul/administrasi"
