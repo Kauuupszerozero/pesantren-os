@@ -8,6 +8,9 @@ import {
   XCircle,
   Trash2,
   RefreshCw,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "./AuthContext";
@@ -80,6 +83,12 @@ export function UsersManagementPage() {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [assignRoleId, setAssignRoleId] = useState("");
   const [assignDeptId, setAssignDeptId] = useState("");
+
+  // State reset kata sandi oleh Admin
+  const [resetUserId, setResetUserId] = useState<string | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState("");
+  const [showResetPassword, setShowResetPassword] = useState(true);
+  const [resetting, setResetting] = useState(false);
 
   // State konfirmasi hapus akun
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -316,6 +325,42 @@ export function UsersManagementPage() {
     await loadData();
   };
 
+  const handleResetPassword = async (account: AccountItem) => {
+    if (!supabase) return;
+    if (resetPasswordValue.trim().length < 6) {
+      setMessage({
+        type: "error",
+        text: "Kata sandi baru minimal 6 karakter.",
+      });
+      return;
+    }
+
+    setResetting(true);
+    setMessage(null);
+
+    const { error } = await supabase.rpc("admin_reset_user_password", {
+      target_user_id: account.id,
+      new_password: resetPasswordValue.trim(),
+    });
+
+    if (error) {
+      setMessage({
+        type: "error",
+        text: `Gagal mereset kata sandi: ${error.message}`,
+      });
+      setResetting(false);
+      return;
+    }
+
+    setMessage({
+      type: "success",
+      text: `Kata sandi baru untuk ${account.fullName} berhasil disimpan: "${resetPasswordValue.trim()}". Silakan bagikan ke pengguna terkait.`,
+    });
+    setResetting(false);
+    setResetUserId(null);
+    setResetPasswordValue("");
+  };
+
   const handleDeleteAccount = async (account: AccountItem) => {
     if (!supabase) return;
     if (account.id === currentUser?.id) {
@@ -377,7 +422,7 @@ export function UsersManagementPage() {
             Kelola Akun & Jabatan
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Tambahkan akun anggota baru, atur jabatan, nonaktifkan, atau hapus akun.
+            Tambahkan akun anggota baru, atur jabatan, reset sandi, atau hapus akun.
           </p>
         </div>
 
@@ -399,6 +444,12 @@ export function UsersManagementPage() {
             {showAddForm ? "Tutup Form" : "Tambah Anggota"}
           </button>
         </div>
+      </div>
+
+      {/* Info Keamanan Kata Sandi */}
+      <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-[11px] text-slate-600">
+        Demi keamanan, kata sandi lama terenkripsi satu arah dan tidak dapat dilihat. Gunakan tombol{" "}
+        <strong>Reset Sandi</strong> jika anggota lupa kata sandi.
       </div>
 
       {/* Notifikasi Status */}
@@ -619,7 +670,20 @@ export function UsersManagementPage() {
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-primary/5 text-primary hover:bg-primary/10"
                     >
                       <Shield className="w-3.5 h-3.5" />
-                      Tambah / Ubah Jabatan
+                      Jabatan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetUserId((prev) =>
+                          prev === acc.id ? null : acc.id
+                        );
+                        setResetPasswordValue("");
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      Reset Sandi
                     </button>
                     {!isSelf && (
                       <>
@@ -646,6 +710,52 @@ export function UsersManagementPage() {
                     )}
                   </div>
                 </div>
+
+                {/* Panel Reset Kata Sandi */}
+                {resetUserId === acc.id && (
+                  <div className="rounded-xl bg-amber-50/70 border border-amber-200 p-3 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                    <div className="relative flex-1">
+                      <input
+                        type={showResetPassword ? "text" : "password"}
+                        value={resetPasswordValue}
+                        onChange={(e) => setResetPasswordValue(e.target.value)}
+                        placeholder="Ketik kata sandi baru (min. 6 karakter)"
+                        className="w-full rounded-xl border border-amber-300 bg-white px-3 pr-9 py-1.5 text-xs focus:outline-none focus:border-secondary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetPassword((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      >
+                        {showResetPassword ? (
+                          <EyeOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetUserId(null);
+                          setResetPasswordValue("");
+                        }}
+                        className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-white border border-slate-200 text-slate-600"
+                      >
+                        Batal
+                      </button>
+                      <button
+                        type="button"
+                        disabled={resetting}
+                        onClick={() => handleResetPassword(acc)}
+                        className="px-3.5 py-1.5 rounded-xl text-[11px] font-semibold bg-primary text-white hover:bg-primary/90 disabled:opacity-60"
+                      >
+                        {resetting ? "Menyimpan..." : "Simpan Sandi Baru"}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Konfirmasi Hapus Akun */}
                 {confirmDeleteId === acc.id && (

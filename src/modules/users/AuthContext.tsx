@@ -17,6 +17,8 @@ interface AuthContextValue {
   roles: UserRoleItem[];
   loading: boolean;
   isConfigured: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
   hasRole: (allowed: RoleCode | RoleCode[]) => boolean;
@@ -36,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [roles, setRoles] = useState<UserRoleItem[]>([]);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   const fetchUserData = useCallback(async (userId: string) => {
     if (!supabase) return;
@@ -99,8 +102,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+    } = supabase.auth.onAuthStateChange(async (event, newSession) => {
       if (!mounted) return;
+      if (event === "PASSWORD_RECOVERY") {
+        setIsPasswordRecovery(true);
+      }
       setSession(newSession);
       setUser(newSession?.user ?? null);
 
@@ -136,14 +142,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
+    setIsPasswordRecovery(false);
     setProfile(null);
     setRoles([]);
   };
 
+  const clearPasswordRecovery = useCallback(() => {
+    setIsPasswordRecovery(false);
+  }, []);
+
   const hasRole = useCallback(
     (allowed: RoleCode | RoleCode[]) => {
       const list = Array.isArray(allowed) ? allowed : [allowed];
-      // Admin IT memiliki akses penuh setara Pimpinan Pondok untuk seluruh modul operasional
       if (
         roles.some((r) => r.roleCode === "admin_it") &&
         list.some((code) => code !== "wali_santri")
@@ -170,6 +180,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         roles,
         loading,
         isConfigured: isSupabaseConfigured,
+        isPasswordRecovery,
+        clearPasswordRecovery,
         signIn,
         signOut,
         hasRole,
