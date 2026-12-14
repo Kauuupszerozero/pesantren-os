@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, BookOpen, Loader2 } from "lucide-react";
+import { AlertCircle, BookOpen, CalendarDays, Loader2, Trash2 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../users/AuthContext";
 
-type TabKey = "master" | "schedules" | "attendance" | "grades";
+type TabKey = "master" | "schedules" | "activities" | "attendance" | "grades";
+type PeriodType = "harian" | "bulanan" | "tahunan";
 
 interface ClassRow {
   id: string;
@@ -32,6 +33,16 @@ interface ScheduleRow {
   subjects: { name: string } | null;
 }
 
+interface AcademicActivityRow {
+  id: string;
+  period_type: PeriodType;
+  title: string;
+  schedule_label: string;
+  location: string | null;
+  pic_name: string | null;
+  description: string | null;
+}
+
 interface AttendanceRow {
   id: string;
   attendance_date: string;
@@ -48,16 +59,23 @@ interface GradeRow {
   subjects: { name: string } | null;
 }
 
+const PERIOD_BADGE: Record<PeriodType, string> = {
+  harian: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  bulanan: "bg-blue-50 text-blue-700 border-blue-200",
+  tahunan: "bg-amber-50 text-amber-800 border-amber-200",
+};
+
 export function EducationPage() {
   const { user, hasRole } = useAuth();
   const canManageMaster = hasRole([
     "pimpinan_pondok",
+    "admin_it",
     "admin_sekretariat",
     "kepala_bagian",
   ]);
   const canRecord = !hasRole("wali_santri");
 
-  const [tab, setTab] = useState<TabKey>("master");
+  const [tab, setTab] = useState<TabKey>("activities");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,6 +83,7 @@ export function EducationPage() {
   const [subjects, setSubjects] = useState<SubjectRow[]>([]);
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
+  const [activities, setActivities] = useState<AcademicActivityRow[]>([]);
   const [attendance, setAttendance] = useState<AttendanceRow[]>([]);
   const [grades, setGrades] = useState<GradeRow[]>([]);
 
@@ -77,6 +96,17 @@ export function EducationPage() {
   const [schSubjectId, setSchSubjectId] = useState("");
   const [schDay, setSchDay] = useState("Senin");
   const [schTime, setSchTime] = useState("08:00 - 09:30");
+
+  // State Jadwal Kegiatan (Harian, Bulanan, Tahunan)
+  const [actPeriodFilter, setActPeriodFilter] = useState<PeriodType | "all">(
+    "all"
+  );
+  const [actPeriod, setActPeriod] = useState<PeriodType>("harian");
+  const [actTitle, setActTitle] = useState("");
+  const [actScheduleLabel, setActScheduleLabel] = useState("");
+  const [actLocation, setActLocation] = useState("");
+  const [actPic, setActPic] = useState("");
+  const [actDesc, setActDesc] = useState("");
 
   const [attStudentId, setAttStudentId] = useState("");
   const [attClassId, setAttClassId] = useState("");
@@ -91,29 +121,36 @@ export function EducationPage() {
     setLoading(true);
     setError(null);
 
-    const [clsRes, subRes, stdRes, schRes, attRes, grdRes] = await Promise.all([
-      supabase.from("classes").select("id, name, level").order("name"),
-      supabase.from("subjects").select("id, code, name").order("name"),
-      supabase
-        .from("students")
-        .select("id, nis, full_name")
-        .eq("status", "aktif")
-        .order("full_name"),
-      supabase
-        .from("schedules")
-        .select("id, day_of_week, time_slot, room, classes(name), subjects(name)")
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("attendance")
-        .select("id, attendance_date, status, students(full_name), classes(name)")
-        .order("attendance_date", { ascending: false })
-        .limit(30),
-      supabase
-        .from("grades")
-        .select("id, semester, score, students(full_name), subjects(name)")
-        .order("created_at", { ascending: false })
-        .limit(30),
-    ]);
+    const [clsRes, subRes, stdRes, schRes, actRes, attRes, grdRes] =
+      await Promise.all([
+        supabase.from("classes").select("id, name, level").order("name"),
+        supabase.from("subjects").select("id, code, name").order("name"),
+        supabase
+          .from("students")
+          .select("id, nis, full_name")
+          .eq("status", "aktif")
+          .order("full_name"),
+        supabase
+          .from("schedules")
+          .select("id, day_of_week, time_slot, room, classes(name), subjects(name)")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("academic_activities")
+          .select(
+            "id, period_type, title, schedule_label, location, pic_name, description"
+          )
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("attendance")
+          .select("id, attendance_date, status, students(full_name), classes(name)")
+          .order("attendance_date", { ascending: false })
+          .limit(30),
+        supabase
+          .from("grades")
+          .select("id, semester, score, students(full_name), subjects(name)")
+          .order("created_at", { ascending: false })
+          .limit(30),
+      ]);
 
     if (clsRes.error || subRes.error) {
       setError("Gagal memuat data akademik.");
@@ -125,6 +162,7 @@ export function EducationPage() {
       setSubjects(sList);
       setStudents(stList);
       setSchedules((schRes.data as unknown as ScheduleRow[]) ?? []);
+      setActivities((actRes.data as AcademicActivityRow[]) ?? []);
       setAttendance((attRes.data as unknown as AttendanceRow[]) ?? []);
       setGrades((grdRes.data as unknown as GradeRow[]) ?? []);
 
@@ -183,6 +221,37 @@ export function EducationPage() {
     await loadAll();
   };
 
+  const handleAddActivity = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!supabase || !user || !actTitle.trim() || !actScheduleLabel.trim())
+      return;
+    const { error: actErr } = await supabase.from("academic_activities").insert({
+      period_type: actPeriod,
+      title: actTitle.trim(),
+      schedule_label: actScheduleLabel.trim(),
+      location: actLocation.trim() || null,
+      pic_name: actPic.trim() || null,
+      description: actDesc.trim() || null,
+      created_by: user.id,
+    });
+    if (actErr) {
+      setError("Gagal menambah jadwal kegiatan.");
+      return;
+    }
+    setActTitle("");
+    setActScheduleLabel("");
+    setActLocation("");
+    setActPic("");
+    setActDesc("");
+    await loadAll();
+  };
+
+  const handleDeleteActivity = async (id: string) => {
+    if (!supabase) return;
+    await supabase.from("academic_activities").delete().eq("id", id);
+    await loadAll();
+  };
+
   const handleAddAttendance = async (e: FormEvent) => {
     e.preventDefault();
     if (!supabase || !user || !attStudentId) return;
@@ -207,6 +276,10 @@ export function EducationPage() {
     await loadAll();
   };
 
+  const filteredActivities = activities.filter(
+    (a) => actPeriodFilter === "all" || a.period_type === actPeriodFilter
+  );
+
   return (
     <div className="space-y-4">
       <div>
@@ -214,7 +287,7 @@ export function EducationPage() {
           M07 • Pendidikan & Akademik
         </h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Kelas, mata pelajaran, jadwal, absensi, dan nilai santri.
+          Jadwal kegiatan pesantren, kelas, mata pelajaran, absensi, dan nilai santri.
         </p>
       </div>
 
@@ -228,10 +301,11 @@ export function EducationPage() {
       <div className="flex flex-wrap gap-1.5">
         {(
           [
-            ["master", "Kelas & Mapel"],
-            ["schedules", "Jadwal"],
+            ["activities", "Jadwal Kegiatan"],
+            ["schedules", "Jadwal Pelajaran"],
             ["attendance", "Kehadiran"],
             ["grades", "Nilai"],
+            ["master", "Kelas & Mapel"],
           ] as const
         ).map(([key, label]) => (
           <button
@@ -256,6 +330,196 @@ export function EducationPage() {
         </div>
       ) : (
         <>
+          {tab === "activities" && (
+            <section className="space-y-4">
+              {canRecord && (
+                <form
+                  onSubmit={handleAddActivity}
+                  className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3"
+                >
+                  <h2 className="text-sm font-bold text-primary font-heading">
+                    Buat Jadwal Kegiatan Baru
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Jenis Jadwal *
+                      </label>
+                      <select
+                        value={actPeriod}
+                        onChange={(e) =>
+                          setActPeriod(e.target.value as PeriodType)
+                        }
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white"
+                      >
+                        <option value="harian">Harian</option>
+                        <option value="bulanan">Bulanan</option>
+                        <option value="tahunan">Tahunan</option>
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Nama Kegiatan *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={actTitle}
+                        onChange={(e) => setActTitle(e.target.value)}
+                        placeholder="Contoh: Setoran Tahfidz Subuh / Haflah Akhirussanah"
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Waktu / Tanggal *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={actScheduleLabel}
+                        onChange={(e) => setActScheduleLabel(e.target.value)}
+                        placeholder="Setiap hari 04:30 - 05:30"
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Lokasi
+                      </label>
+                      <input
+                        type="text"
+                        value={actLocation}
+                        onChange={(e) => setActLocation(e.target.value)}
+                        placeholder="Masjid / Aula Pondok"
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                        Penanggung Jawab
+                      </label>
+                      <input
+                        type="text"
+                        value={actPic}
+                        onChange={(e) => setActPic(e.target.value)}
+                        placeholder="Ustadz Ahmad"
+                        className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Keterangan (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={actDesc}
+                      onChange={(e) => setActDesc(e.target.value)}
+                      placeholder="Catatan singkat pelaksanaan kegiatan..."
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-secondary text-white text-xs font-semibold"
+                  >
+                    Simpan Jadwal Kegiatan
+                  </button>
+                </form>
+              )}
+
+              <div className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-primary font-heading">
+                    Daftar Jadwal Kegiatan ({filteredActivities.length})
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(["all", "harian", "bulanan", "tahunan"] as const).map(
+                      (p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setActPeriodFilter(p)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold capitalize ${
+                            actPeriodFilter === p
+                              ? "bg-primary text-white"
+                              : "bg-canvas text-slate-600"
+                          }`}
+                        >
+                          {p === "all" ? "Semua" : p}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                {filteredActivities.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-slate-400">
+                    Belum ada jadwal kegiatan untuk kategori ini.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {filteredActivities.map((act) => (
+                      <li
+                        key={act.id}
+                        className="py-3 flex items-start justify-between gap-3"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border capitalize ${
+                                PERIOD_BADGE[act.period_type]
+                              }`}
+                            >
+                              {act.period_type}
+                            </span>
+                            <span className="text-xs font-bold text-primary">
+                              {act.title}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 flex items-center gap-1.5">
+                            <CalendarDays className="w-3.5 h-3.5 text-secondary shrink-0" />
+                            <span>
+                              {act.schedule_label}
+                              {act.location ? ` • ${act.location}` : ""}
+                              {act.pic_name ? ` • PJ: ${act.pic_name}` : ""}
+                            </span>
+                          </p>
+                          {act.description && (
+                            <p className="text-[11px] text-slate-500">
+                              {act.description}
+                            </p>
+                          )}
+                        </div>
+
+                        {canRecord && (
+                          <button
+                            type="button"
+                            title="Hapus jadwal"
+                            onClick={() => void handleDeleteActivity(act.id)}
+                            className="text-slate-400 hover:text-red-600 p-1 shrink-0"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          )}
+
           {tab === "master" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <section className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
