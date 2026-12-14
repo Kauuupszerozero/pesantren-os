@@ -11,6 +11,7 @@ import {
   KeyRound,
   Eye,
   EyeOff,
+  GraduationCap,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "./AuthContext";
@@ -26,6 +27,20 @@ interface DepartmentOption {
   id: string;
   code: string;
   name: string;
+}
+
+interface StudentOption {
+  id: string;
+  nis: string;
+  full_name: string;
+}
+
+interface LinkedChild {
+  linkId: string;
+  studentId: string;
+  studentName: string;
+  nis: string;
+  relationship: string;
 }
 
 interface AssignedRole {
@@ -44,6 +59,7 @@ interface AccountItem {
   phone: string | null;
   isActive: boolean;
   roles: AssignedRole[];
+  linkedChildren: LinkedChild[];
 }
 
 interface RawUserRoleRow {
@@ -55,12 +71,20 @@ interface RawUserRoleRow {
   departments: { id: string; code: string; name: string } | null;
 }
 
+interface RawGuardianLinkRow {
+  id: string;
+  relationship: string;
+  guardians: { user_id: string | null } | null;
+  students: { id: string; nis: string; full_name: string } | null;
+}
+
 export function UsersManagementPage() {
   const { user: currentUser, refreshProfile } = useAuth();
 
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
   const [roleOptions, setRoleOptions] = useState<RoleOption[]>([]);
   const [deptOptions, setDeptOptions] = useState<DepartmentOption[]>([]);
+  const [studentOptions, setStudentOptions] = useState<StudentOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [filterRole, setFilterRole] = useState("all");
@@ -84,6 +108,12 @@ export function UsersManagementPage() {
   const [assignRoleId, setAssignRoleId] = useState("");
   const [assignDeptId, setAssignDeptId] = useState("");
 
+  // State tautkan anak (santri) untuk akun Wali Santri
+  const [linkUserId, setLinkUserId] = useState<string | null>(null);
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [relationship, setRelationship] = useState("Wali");
+  const [linking, setLinking] = useState(false);
+
   // State reset kata sandi oleh Admin
   const [resetUserId, setResetUserId] = useState<string | null>(null);
   const [resetPasswordValue, setResetPasswordValue] = useState("");
@@ -98,25 +128,35 @@ export function UsersManagementPage() {
     if (!supabase) return;
     setLoading(true);
 
-    const [profilesRes, userRolesRes, rolesRes, deptsRes] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id, full_name, email, phone, is_active")
-        .order("full_name", { ascending: true }),
-      supabase
-        .from("user_roles")
-        .select(
-          "id, user_id, role_id, department_id, roles(id, code, name), departments(id, code, name)"
-        ),
-      supabase
-        .from("roles")
-        .select("id, code, name, description")
-        .order("name", { ascending: true }),
-      supabase
-        .from("departments")
-        .select("id, code, name")
-        .order("name", { ascending: true }),
-    ]);
+    const [profilesRes, userRolesRes, rolesRes, deptsRes, studentsRes, linksRes] =
+      await Promise.all([
+        supabase
+          .from("profiles")
+          .select("id, full_name, email, phone, is_active")
+          .order("full_name", { ascending: true }),
+        supabase
+          .from("user_roles")
+          .select(
+            "id, user_id, role_id, department_id, roles(id, code, name), departments(id, code, name)"
+          ),
+        supabase
+          .from("roles")
+          .select("id, code, name, description")
+          .order("name", { ascending: true }),
+        supabase
+          .from("departments")
+          .select("id, code, name")
+          .order("name", { ascending: true }),
+        supabase
+          .from("students")
+          .select("id, nis, full_name")
+          .order("full_name", { ascending: true }),
+        supabase
+          .from("student_guardians")
+          .select(
+            "id, relationship, guardians(user_id), students(id, nis, full_name)"
+          ),
+      ]);
 
     if (rolesRes.data) {
       setRoleOptions(rolesRes.data);
@@ -130,6 +170,13 @@ export function UsersManagementPage() {
 
     if (deptsRes.data) {
       setDeptOptions(deptsRes.data);
+    }
+
+    if (studentsRes.data) {
+      setStudentOptions(studentsRes.data);
+      if (!selectedStudentId && studentsRes.data.length > 0) {
+        setSelectedStudentId(studentsRes.data[0].id);
+      }
     }
 
     const roleMap = new Map<string, AssignedRole[]>();
@@ -149,6 +196,23 @@ export function UsersManagementPage() {
       }
     }
 
+    const childMap = new Map<string, LinkedChild[]>();
+    if (linksRes.data) {
+      for (const row of linksRes.data as unknown as RawGuardianLinkRow[]) {
+        const uid = row.guardians?.user_id;
+        if (!uid || !row.students) continue;
+        const list = childMap.get(uid) ?? [];
+        list.push({
+          linkId: row.id,
+          studentId: row.students.id,
+          studentName: row.students.full_name,
+          nis: row.students.nis,
+          relationship: row.relationship,
+        });
+        childMap.set(uid, list);
+      }
+    }
+
     if (profilesRes.data) {
       const mapped: AccountItem[] = profilesRes.data.map((p) => ({
         id: p.id,
@@ -157,12 +221,13 @@ export function UsersManagementPage() {
         phone: p.phone,
         isActive: Boolean(p.is_active),
         roles: roleMap.get(p.id) ?? [],
+        linkedChildren: childMap.get(p.id) ?? [],
       }));
       setAccounts(mapped);
     }
 
     setLoading(false);
-  }, [assignRoleId, newRoleId]);
+  }, [assignRoleId, newRoleId, selectedStudentId]);
 
   useEffect(() => {
     loadData();
@@ -298,6 +363,99 @@ export function UsersManagementPage() {
     }
   };
 
+  const handleLinkStudent = async (account: AccountItem) => {
+    if (!supabase || !selectedStudentId) return;
+    setLinking(true);
+    setMessage(null);
+
+    try {
+      // 1. Cari atau buat data guardian untuk user_id ini
+      const { data: existingGuardian } = await supabase
+        .from("guardians")
+        .select("id")
+        .eq("user_id", account.id)
+        .maybeSingle();
+
+      let guardianId = existingGuardian?.id;
+
+      if (!guardianId) {
+        const { data: newGuardian, error: gErr } = await supabase
+          .from("guardians")
+          .insert({
+            full_name: account.fullName,
+            email: account.email,
+            phone: account.phone,
+            user_id: account.id,
+          })
+          .select("id")
+          .single();
+
+        if (gErr || !newGuardian) {
+          setMessage({
+            type: "error",
+            text: `Gagal membuat profil wali: ${gErr?.message ?? ""}`,
+          });
+          setLinking(false);
+          return;
+        }
+        guardianId = newGuardian.id;
+      }
+
+      // 2. Pastikan fokus 1 anak per akun wali (hapus tautan lama jika ada, lalu pasang yang baru)
+      await supabase
+        .from("student_guardians")
+        .delete()
+        .eq("guardian_id", guardianId);
+
+      const { error: linkErr } = await supabase
+        .from("student_guardians")
+        .insert({
+          student_id: selectedStudentId,
+          guardian_id: guardianId,
+          relationship: relationship.trim() || "Wali",
+        });
+
+      if (linkErr) {
+        setMessage({
+          type: "error",
+          text: `Gagal menautkan santri: ${linkErr.message}`,
+        });
+        setLinking(false);
+        return;
+      }
+
+      setMessage({
+        type: "success",
+        text: `Santri berhasil ditautkan ke akun orang tua ${account.fullName}.`,
+      });
+      setLinkUserId(null);
+      await loadData();
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const handleUnlinkStudent = async (linkId: string) => {
+    if (!supabase) return;
+    setMessage(null);
+
+    const { error } = await supabase
+      .from("student_guardians")
+      .delete()
+      .eq("id", linkId);
+
+    if (error) {
+      setMessage({
+        type: "error",
+        text: `Gagal melepas tautan santri: ${error.message}`,
+      });
+      return;
+    }
+
+    setMessage({ type: "success", text: "Tautan santri berhasil dilepas." });
+    await loadData();
+  };
+
   const handleToggleActive = async (account: AccountItem) => {
     if (!supabase) return;
     if (account.id === currentUser?.id) {
@@ -422,7 +580,7 @@ export function UsersManagementPage() {
             Kelola Akun & Jabatan
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Tambahkan akun anggota baru, atur jabatan, reset sandi, atau hapus akun.
+            Tambahkan akun, atur jabatan, tautkan anak untuk Wali Santri, atau reset sandi.
           </p>
         </div>
 
@@ -626,6 +784,7 @@ export function UsersManagementPage() {
         <div className="space-y-2.5">
           {filteredAccounts.map((acc) => {
             const isSelf = acc.id === currentUser?.id;
+            const isWali = acc.roles.some((r) => r.roleCode === "wali_santri");
             return (
               <div
                 key={acc.id}
@@ -672,6 +831,22 @@ export function UsersManagementPage() {
                       <Shield className="w-3.5 h-3.5" />
                       Jabatan
                     </button>
+
+                    {isWali && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLinkUserId((prev) =>
+                            prev === acc.id ? null : acc.id
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                      >
+                        <GraduationCap className="w-3.5 h-3.5" />
+                        Tautkan Anak
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {
@@ -685,6 +860,7 @@ export function UsersManagementPage() {
                       <KeyRound className="w-3.5 h-3.5" />
                       Reset Sandi
                     </button>
+
                     {!isSelf && (
                       <>
                         <button
@@ -710,6 +886,51 @@ export function UsersManagementPage() {
                     )}
                   </div>
                 </div>
+
+                {/* Panel Tautkan Anak untuk Wali Santri */}
+                {linkUserId === acc.id && (
+                  <div className="rounded-xl bg-emerald-50/60 border border-emerald-200 p-3 space-y-2">
+                    <p className="text-[11px] font-semibold text-emerald-900">
+                      Pilih 1 Santri (Anak) untuk Akun Orang Tua Ini:
+                    </p>
+                    {studentOptions.length === 0 ? (
+                      <p className="text-xs text-slate-600">
+                        Belum ada data santri di Modul M08 Manajemen Santri.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                        <select
+                          value={selectedStudentId}
+                          onChange={(e) => setSelectedStudentId(e.target.value)}
+                          className="flex-1 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs"
+                        >
+                          {studentOptions.map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.nis} — {st.full_name}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={relationship}
+                          onChange={(e) => setRelationship(e.target.value)}
+                          className="rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-xs"
+                        >
+                          <option value="Ayah">Ayah</option>
+                          <option value="Ibu">Ibu</option>
+                          <option value="Wali">Wali</option>
+                        </select>
+                        <button
+                          type="button"
+                          disabled={linking}
+                          onClick={() => handleLinkStudent(acc)}
+                          className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-secondary text-white hover:bg-secondary/90 disabled:opacity-60"
+                        >
+                          {linking ? "Menyimpan..." : "Simpan Tautan"}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Panel Reset Kata Sandi */}
                 {resetUserId === acc.id && (
@@ -783,7 +1004,7 @@ export function UsersManagementPage() {
                   </div>
                 )}
 
-                {/* Badge Jabatan Saat Ini */}
+                {/* Badge Jabatan & Anak Tertaut */}
                 <div className="flex flex-wrap gap-1.5">
                   {acc.roles.length === 0 ? (
                     <span className="text-[11px] text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
@@ -810,6 +1031,33 @@ export function UsersManagementPage() {
                       </span>
                     ))
                   )}
+
+                  {isWali &&
+                    (acc.linkedChildren.length === 0 ? (
+                      <span className="text-[11px] text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
+                        Belum ditautkan ke santri
+                      </span>
+                    ) : (
+                      acc.linkedChildren.map((ch) => (
+                        <span
+                          key={ch.linkId}
+                          className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-primary/10 text-primary"
+                        >
+                          <GraduationCap className="w-3.5 h-3.5" />
+                          <span>
+                            Anak: {ch.studentName} ({ch.nis}) • {ch.relationship}
+                          </span>
+                          <button
+                            type="button"
+                            title="Lepas tautan santri"
+                            onClick={() => handleUnlinkStudent(ch.linkId)}
+                            className="text-slate-400 hover:text-red-600"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))
+                    ))}
                 </div>
 
                 {/* Panel Pilih Jabatan Baru */}

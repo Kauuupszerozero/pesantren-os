@@ -12,32 +12,40 @@ import {
 import { PESANTREN_MODULES } from "../../types/navigation";
 import { useAuth } from "../../modules/users/AuthContext";
 
-const MOBILE_NAV_ITEMS = [
-  { label: "Beranda", path: "/", icon: Home },
-  { label: "Modul", path: "/modul", icon: LayoutGrid },
-  { label: "Tugas", path: "/tugas", icon: CheckSquare },
-  { label: "Notifikasi", path: "/notifikasi", icon: Bell },
-  { label: "Profil", path: "/profil", icon: User },
-];
-
 export function AppLayout() {
   const location = useLocation();
   const { roles, hasRole } = useAuth();
-  const canViewFinance = hasRole([
-    "pimpinan_pondok",
-    "bendahara",
-    "admin_sekretariat",
-  ]);
+
+  const isWaliOnly =
+    hasRole("wali_santri") &&
+    !hasRole([
+      "pimpinan_pondok",
+      "admin_it",
+      "admin_sekretariat",
+      "bendahara",
+      "kepala_bagian",
+      "ustaz_pengurus",
+    ]);
+
   const canManageAccounts = hasRole([
     "pimpinan_pondok",
     "admin_sekretariat",
     "admin_it",
   ]);
 
+  const navItems = [
+    { label: "Beranda", path: "/", icon: Home },
+    { label: "Modul", path: "/modul", icon: LayoutGrid },
+    ...(!isWaliOnly
+      ? [{ label: "Tugas", path: "/tugas", icon: CheckSquare }]
+      : []),
+    { label: "Notifikasi", path: "/notifikasi", icon: Bell },
+    { label: "Profil", path: "/profil", icon: User },
+  ];
+
   const visibleModules = PESANTREN_MODULES.filter((m) => {
     if (m.id === "dashboard") return false;
-    if (m.path === "/modul/keuangan" && !canViewFinance) return false;
-    return true;
+    return hasRole(m.allowedRoles);
   });
 
   const activeRoleLabel = roles[0]?.roleName ?? "Pengguna";
@@ -64,7 +72,7 @@ export function AppLayout() {
           <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Navigasi Utama
           </p>
-          {MOBILE_NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
@@ -169,8 +177,12 @@ export function AppLayout() {
         aria-label="Navigasi Bawah"
         className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-surface border-t border-slate-200 px-1 py-1.5"
       >
-        <div className="grid grid-cols-5 gap-1">
-          {MOBILE_NAV_ITEMS.map((item) => {
+        <div
+          className={`grid gap-1 ${
+            navItems.length === 4 ? "grid-cols-4" : "grid-cols-5"
+          }`}
+        >
+          {navItems.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink

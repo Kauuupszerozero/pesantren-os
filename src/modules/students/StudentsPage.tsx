@@ -31,9 +31,20 @@ export function StudentsPage() {
   const { user, hasRole } = useAuth();
   const canManage = hasRole([
     "pimpinan_pondok",
+    "admin_it",
     "admin_sekretariat",
     "kepala_bagian",
   ]);
+  const isWaliOnly =
+    hasRole("wali_santri") &&
+    !hasRole([
+      "pimpinan_pondok",
+      "admin_it",
+      "admin_sekretariat",
+      "bendahara",
+      "kepala_bagian",
+      "ustaz_pengurus",
+    ]);
 
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -152,10 +163,12 @@ export function StudentsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold text-primary font-heading">
-            M08 • Manajemen Santri
+            {isWaliOnly ? "Data Santri / Anak Anda" : "M08 • Manajemen Santri"}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Buku induk santri, asrama, status, dan data wali santri.
+            {isWaliOnly
+              ? "Informasi identitas, asrama, dan status pendidikan santri Anda."
+              : "Buku induk santri, asrama, status, dan data wali santri."}
           </p>
         </div>
 
@@ -180,18 +193,20 @@ export function StudentsPage() {
         )}
       </div>
 
-      <div className="bg-primary text-white rounded-2xl p-4 flex items-center justify-between">
-        <div>
-          <p className="text-xs text-slate-300">Total Santri Ditampilkan</p>
-          <p className="text-2xl font-bold font-heading mt-0.5">
-            {students.length}{" "}
-            <span className="text-xs font-normal text-accent">
-              ({activeCount} aktif)
-            </span>
-          </p>
+      {!isWaliOnly && (
+        <div className="bg-primary text-white rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p className="text-xs text-slate-300">Total Santri Ditampilkan</p>
+            <p className="text-2xl font-bold font-heading mt-0.5">
+              {students.length}{" "}
+              <span className="text-xs font-normal text-accent">
+                ({activeCount} aktif)
+              </span>
+            </p>
+          </div>
+          <GraduationCap className="w-7 h-7 text-accent" />
         </div>
-        <GraduationCap className="w-7 h-7 text-accent" />
-      </div>
+      )}
 
       {error && (
         <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-center gap-2">
@@ -318,34 +333,36 @@ export function StudentsPage() {
         </form>
       )}
 
-      <div className="bg-surface rounded-2xl border border-slate-200 p-3 flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nama atau NIS santri..."
-            className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200"
-          />
+      {!isWaliOnly && (
+        <div className="bg-surface rounded-2xl border border-slate-200 p-3 flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari nama atau NIS santri..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(["all", "aktif", "cuti", "lulus"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize ${
+                  statusFilter === st
+                    ? "bg-primary text-white"
+                    : "bg-canvas text-slate-600"
+                }`}
+              >
+                {st === "all" ? "Semua" : st}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          {(["all", "aktif", "cuti", "lulus"] as const).map((st) => (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize ${
-                statusFilter === st
-                  ? "bg-primary text-white"
-                  : "bg-canvas text-slate-600"
-              }`}
-            >
-              {st === "all" ? "Semua" : st}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {loading ? (
         <div className="bg-surface rounded-2xl border border-slate-200 p-8 flex items-center justify-center gap-2 text-xs text-slate-500">
@@ -355,7 +372,11 @@ export function StudentsPage() {
       ) : students.length === 0 ? (
         <div className="bg-surface rounded-2xl border border-slate-200 p-8 text-center space-y-2">
           <Users className="w-7 h-7 text-slate-300 mx-auto" />
-          <p className="text-xs text-slate-500">Belum ada data santri.</p>
+          <p className="text-xs text-slate-500">
+            {isWaliOnly
+              ? "Akun Anda belum ditautkan ke data santri. Silakan hubungi Admin IT atau Sekretariat Pesantren."
+              : "Belum ada data santri."}
+          </p>
         </div>
       ) : (
         <div className="space-y-2.5">

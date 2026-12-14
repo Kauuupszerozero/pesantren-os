@@ -22,11 +22,6 @@ import { PESANTREN_MODULES } from "../types/navigation";
 
 function ModuleDirectoryPage() {
   const { hasRole } = useAuth();
-  const canViewFinance = hasRole([
-    "pimpinan_pondok",
-    "bendahara",
-    "admin_sekretariat",
-  ]);
   const canManageAccounts = hasRole([
     "pimpinan_pondok",
     "admin_sekretariat",
@@ -34,7 +29,7 @@ function ModuleDirectoryPage() {
   ]);
 
   const modules = PESANTREN_MODULES.filter(
-    (mod) => mod.path !== "/modul/keuangan" || canViewFinance
+    (mod) => mod.id !== "dashboard" && hasRole(mod.allowedRoles)
   );
 
   return (
@@ -44,7 +39,7 @@ function ModuleDirectoryPage() {
           Direktori Modul PESANTREN OS
         </h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Pilih modul operasional pesantren di bawah ini.
+          Pilih modul yang tersedia sesuai hak akses jabatan Anda.
         </p>
       </div>
 
@@ -62,7 +57,7 @@ function ModuleDirectoryPage() {
                 Kelola Akun & Jabatan
               </h2>
               <p className="text-xs text-slate-300 mt-0.5">
-                Tambah akun anggota baru dan atur jabatan (termasuk Admin IT).
+                Tambah akun, atur jabatan, reset sandi, dan tautkan anak ke Wali Santri.
               </p>
             </div>
           </div>
@@ -124,7 +119,23 @@ export function AppRoutes() {
         >
           <Route path="/" element={<DashboardPage />} />
           <Route path="/modul" element={<ModuleDirectoryPage />} />
-          <Route path="/tugas" element={<TasksPage />} />
+          <Route
+            path="/tugas"
+            element={
+              <ProtectedRoute
+                allowedRoles={[
+                  "pimpinan_pondok",
+                  "admin_it",
+                  "admin_sekretariat",
+                  "bendahara",
+                  "kepala_bagian",
+                  "ustaz_pengurus",
+                ]}
+              >
+                <TasksPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/notifikasi" element={<NotificationsPage />} />
           <Route path="/profil" element={<ProfilePage />} />
 
@@ -149,10 +160,9 @@ export function AppRoutes() {
               <ProtectedRoute
                 allowedRoles={[
                   "pimpinan_pondok",
+                  "admin_it",
                   "admin_sekretariat",
                   "kepala_bagian",
-                  "ustaz_pengurus",
-                  "bendahara",
                 ]}
               >
                 <AdministrationPage />
@@ -166,10 +176,10 @@ export function AppRoutes() {
               <ProtectedRoute
                 allowedRoles={[
                   "pimpinan_pondok",
+                  "admin_it",
                   "admin_sekretariat",
                   "kepala_bagian",
                   "ustaz_pengurus",
-                  "bendahara",
                 ]}
               >
                 <ProgramsPage />
@@ -183,6 +193,7 @@ export function AppRoutes() {
               <ProtectedRoute
                 allowedRoles={[
                   "pimpinan_pondok",
+                  "admin_it",
                   "bendahara",
                   "admin_sekretariat",
                 ]}
@@ -198,10 +209,10 @@ export function AppRoutes() {
               <ProtectedRoute
                 allowedRoles={[
                   "pimpinan_pondok",
+                  "admin_it",
                   "admin_sekretariat",
                   "kepala_bagian",
                   "bendahara",
-                  "ustaz_pengurus",
                 ]}
               >
                 <ReportsPage />
@@ -210,7 +221,23 @@ export function AppRoutes() {
           />
 
           <Route path="/modul/komunikasi" element={<AnnouncementsPage />} />
-          <Route path="/modul/akademik" element={<EducationPage />} />
+          <Route
+            path="/modul/akademik"
+            element={
+              <ProtectedRoute
+                allowedRoles={[
+                  "pimpinan_pondok",
+                  "admin_it",
+                  "admin_sekretariat",
+                  "kepala_bagian",
+                  "ustaz_pengurus",
+                  "wali_santri",
+                ]}
+              >
+                <EducationPage />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/modul/santri" element={<StudentsPage />} />
 
           <Route
@@ -219,10 +246,10 @@ export function AppRoutes() {
               <ProtectedRoute
                 allowedRoles={[
                   "pimpinan_pondok",
+                  "admin_it",
                   "admin_sekretariat",
                   "kepala_bagian",
                   "ustaz_pengurus",
-                  "bendahara",
                 ]}
               >
                 <InventoryPage />
@@ -236,10 +263,9 @@ export function AppRoutes() {
               <ProtectedRoute
                 allowedRoles={[
                   "pimpinan_pondok",
+                  "admin_it",
                   "admin_sekretariat",
                   "kepala_bagian",
-                  "ustaz_pengurus",
-                  "bendahara",
                 ]}
               >
                 <HrPage />
