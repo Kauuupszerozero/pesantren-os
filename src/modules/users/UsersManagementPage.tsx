@@ -81,6 +81,10 @@ export function UsersManagementPage() {
   const [assignRoleId, setAssignRoleId] = useState("");
   const [assignDeptId, setAssignDeptId] = useState("");
 
+  // State konfirmasi hapus akun
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
   const loadData = useCallback(async () => {
     if (!supabase) return;
     setLoading(true);
@@ -170,7 +174,6 @@ export function UsersManagementPage() {
     setMessage(null);
 
     try {
-      // Gunakan client terpisah tanpa persistSession agar sesi admin saat ini tidak keluar
       const tempClient = createClient(supabaseUrl, supabaseAnonKey, {
         auth: {
           persistSession: false,
@@ -186,6 +189,7 @@ export function UsersManagementPage() {
           options: {
             data: {
               full_name: newFullName.trim(),
+              phone: newPhone.trim(),
             },
           },
         });
@@ -201,7 +205,6 @@ export function UsersManagementPage() {
 
       const createdUserId = signUpData.user.id;
 
-      // Pastikan profil terisi lengkap
       await supabase.from("profiles").upsert({
         id: createdUserId,
         full_name: newFullName.trim(),
@@ -210,7 +213,6 @@ export function UsersManagementPage() {
         is_active: true,
       });
 
-      // Tetapkan jabatan / role awal
       if (newRoleId) {
         await supabase.from("user_roles").insert({
           user_id: createdUserId,
@@ -221,7 +223,7 @@ export function UsersManagementPage() {
 
       setMessage({
         type: "success",
-        text: `Akun ${newFullName.trim()} berhasil dibuat. Jika opsi Confirm Email di Supabase masih aktif, konfirmasi akunnya di menu Authentication → Users.`,
+        text: `Akun ${newFullName.trim()} berhasil dibuat dan siap digunakan.`,
       });
       setNewFullName("");
       setNewEmail("");
@@ -314,6 +316,47 @@ export function UsersManagementPage() {
     await loadData();
   };
 
+  const handleDeleteAccount = async (account: AccountItem) => {
+    if (!supabase) return;
+    if (account.id === currentUser?.id) {
+      setMessage({
+        type: "error",
+        text: "Tidak dapat menghapus akun yang sedang Anda gunakan.",
+      });
+      return;
+    }
+
+    setDeletingId(account.id);
+    setMessage(null);
+
+    const { error } = await supabase.rpc("admin_delete_user", {
+      target_user_id: account.id,
+    });
+
+    if (error) {
+      const isFkError =
+        error.message.toLowerCase().includes("foreign key") ||
+        error.message.toLowerCase().includes("violates");
+      setMessage({
+        type: "error",
+        text: isFkError
+          ? `Akun ${account.fullName} sudah memiliki riwayat data (surat/transaksi) sehingga tidak dapat dihapus permanen. Gunakan tombol Nonaktifkan saja.`
+          : `Gagal menghapus akun: ${error.message}`,
+      });
+      setDeletingId(null);
+      setConfirmDeleteId(null);
+      return;
+    }
+
+    setMessage({
+      type: "success",
+      text: `Akun ${account.fullName} berhasil dihapus permanen.`,
+    });
+    setDeletingId(null);
+    setConfirmDeleteId(null);
+    await loadData();
+  };
+
   const filteredAccounts = accounts.filter((acc) => {
     const q = search.toLowerCase();
     const matchSearch =
@@ -334,7 +377,7 @@ export function UsersManagementPage() {
             Kelola Akun & Jabatan
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Tambahkan akun anggota baru dan atur hak akses jabatan di sistem.
+            Tambahkan akun anggota baru, atur jabatan, nonaktifkan, atau hapus akun.
           </p>
         </div>
 
@@ -474,11 +517,6 @@ export function UsersManagementPage() {
             </div>
           </div>
 
-          <p className="text-[11px] text-slate-500">
-            Catatan: Agar akun baru bisa langsung login tanpa verifikasi email, pastikan pengaturan{" "}
-            <strong>Confirm email</strong> di Supabase Dashboard → Authentication → Providers → Email dalam kondisi nonaktif.
-          </p>
-
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
@@ -535,123 +573,173 @@ export function UsersManagementPage() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          {filteredAccounts.map((acc) => (
-            <div
-              key={acc.id}
-              className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-sm font-bold text-primary font-heading">
-                      {acc.fullName}
-                    </h3>
-                    {acc.isActive ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        <CheckCircle2 className="w-3 h-3" />
-                        Aktif
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                        <XCircle className="w-3 h-3" />
-                        Nonaktif
-                      </span>
+          {filteredAccounts.map((acc) => {
+            const isSelf = acc.id === currentUser?.id;
+            return (
+              <div
+                key={acc.id}
+                className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm font-bold text-primary font-heading">
+                        {acc.fullName}
+                      </h3>
+                      {isSelf && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                          Akun Anda
+                        </span>
+                      )}
+                      {acc.isActive ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          <CheckCircle2 className="w-3 h-3" />
+                          Aktif
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                          <XCircle className="w-3 h-3" />
+                          Nonaktif
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {acc.email || "-"} {acc.phone ? `• ${acc.phone}` : ""}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedUserId((prev) =>
+                          prev === acc.id ? null : acc.id
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-primary/5 text-primary hover:bg-primary/10"
+                    >
+                      <Shield className="w-3.5 h-3.5" />
+                      Tambah / Ubah Jabatan
+                    </button>
+                    {!isSelf && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleActive(acc)}
+                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        >
+                          {acc.isActive ? "Nonaktifkan" : "Aktifkan"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDeleteId((prev) =>
+                              prev === acc.id ? null : acc.id
+                            )
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-red-200 text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Hapus
+                        </button>
+                      </>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {acc.email || "-"} {acc.phone ? `• ${acc.phone}` : ""}
-                  </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSelectedUserId((prev) =>
-                        prev === acc.id ? null : acc.id
-                      )
-                    }
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-primary/5 text-primary hover:bg-primary/10"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    Tambah / Ubah Jabatan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleActive(acc)}
-                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50"
-                  >
-                    {acc.isActive ? "Nonaktifkan" : "Aktifkan"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Badge Jabatan Saat Ini */}
-              <div className="flex flex-wrap gap-1.5">
-                {acc.roles.length === 0 ? (
-                  <span className="text-[11px] text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-                    Belum memiliki jabatan / hak akses
-                  </span>
-                ) : (
-                  acc.roles.map((r) => (
-                    <span
-                      key={r.id}
-                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-secondary/10 text-secondary border border-secondary/20"
-                    >
-                      <span>
-                        {r.roleName}
-                        {r.departmentName ? ` (${r.departmentName})` : ""}
-                      </span>
+                {/* Konfirmasi Hapus Akun */}
+                {confirmDeleteId === acc.id && (
+                  <div className="rounded-xl bg-red-50 border border-red-200 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <p className="text-xs text-red-800">
+                      Yakin ingin menghapus akun <strong>{acc.fullName}</strong> secara permanen?
+                    </p>
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        title="Hapus jabatan ini"
-                        onClick={() => handleRemoveRole(r.id, acc.id)}
-                        className="text-slate-400 hover:text-red-600"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-600"
                       >
-                        <Trash2 className="w-3 h-3" />
+                        Batal
                       </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === acc.id}
+                        onClick={() => handleDeleteAccount(acc)}
+                        className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-60"
+                      >
+                        {deletingId === acc.id ? "Menghapus..." : "Ya, Hapus Permanen"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Badge Jabatan Saat Ini */}
+                <div className="flex flex-wrap gap-1.5">
+                  {acc.roles.length === 0 ? (
+                    <span className="text-[11px] text-amber-600 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                      Belum memiliki jabatan / hak akses
                     </span>
-                  ))
+                  ) : (
+                    acc.roles.map((r) => (
+                      <span
+                        key={r.id}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-secondary/10 text-secondary border border-secondary/20"
+                      >
+                        <span>
+                          {r.roleName}
+                          {r.departmentName ? ` (${r.departmentName})` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          title="Hapus jabatan ini"
+                          onClick={() => handleRemoveRole(r.id, acc.id)}
+                          className="text-slate-400 hover:text-red-600"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))
+                  )}
+                </div>
+
+                {/* Panel Pilih Jabatan Baru */}
+                {selectedUserId === acc.id && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                    <select
+                      value={assignRoleId}
+                      onChange={(e) => setAssignRoleId(e.target.value)}
+                      className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                    >
+                      {roleOptions.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={assignDeptId}
+                      onChange={(e) => setAssignDeptId(e.target.value)}
+                      className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                    >
+                      <option value="">-- Tanpa Bagian Khusus --</option>
+                      {deptOptions.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => handleAssignRole(acc.id)}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-secondary text-white hover:bg-secondary/90"
+                    >
+                      Simpan Jabatan
+                    </button>
+                  </div>
                 )}
               </div>
-
-              {/* Panel Pilih Jabatan Baru */}
-              {selectedUserId === acc.id && (
-                <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
-                  <select
-                    value={assignRoleId}
-                    onChange={(e) => setAssignRoleId(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
-                  >
-                    {roleOptions.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={assignDeptId}
-                    onChange={(e) => setAssignDeptId(e.target.value)}
-                    className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
-                  >
-                    <option value="">-- Tanpa Bagian Khusus --</option>
-                    {deptOptions.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => handleAssignRole(acc.id)}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-secondary text-white hover:bg-secondary/90"
-                  >
-                    Simpan Jabatan
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
