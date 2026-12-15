@@ -1175,7 +1175,7 @@ export function UsersManagementPage() {
           })()
         }
         onClose={() => setBiodataUserId(null)}
-        onUpdated={loadData}
+        onUpdated={async () => { await loadData(); await refreshProfile(); }}
         onError={(msg) => setMessage({ type: "error", text: msg })}
       />
     </div>

@@ -111,6 +111,7 @@ export function StudentsPage() {
   const [selectedStudent, setSelectedStudent] = useState<StudentRow | null>(null);
   const [editingBio, setEditingBio] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [quickUploadingId, setQuickUploadingId] = useState<string | null>(null);
   const [savingBio, setSavingBio] = useState(false);
 
   const [editForm, setEditForm] = useState({
@@ -332,6 +333,30 @@ export function StudentsPage() {
       health_notes: student.health_notes ?? "",
       notes: student.notes ?? "",
     });
+  };
+
+  const handleQuickCardPhoto = async (studentId: string, e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !supabase) return;
+    setQuickUploadingId(studentId);
+    setError(null);
+    try {
+      const uploadedPath = await uploadStudentPhoto(studentId, file);
+      if (uploadedPath) {
+        const { error: updErr } = await supabase
+          .from("students")
+          .update({ photo_path: uploadedPath })
+          .eq("id", studentId);
+        if (updErr) {
+          setError(`Gagal memasang foto: ${updErr.message}`);
+        } else {
+          await loadStudents();
+        }
+      }
+    } finally {
+      setQuickUploadingId(null);
+      e.target.value = "";
+    }
   };
 
   const handleUpdatePhotoInModal = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -729,14 +754,33 @@ export function StudentsPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => openDetailModal(s)}
-                    className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-primary"
-                  >
-                    Lihat / Edit Biodata
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openDetailModal(s)}
+                      className="px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-primary"
+                    >
+                      Lihat / Edit Biodata
+                    </button>
+                    {canManage && (
+                      <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold text-emerald-700 cursor-pointer">
+                        {quickUploadingId === s.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Camera className="w-3.5 h-3.5" />
+                        )}
+                        <span>{quickUploadingId === s.id ? "Memasang..." : "Foto"}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={quickUploadingId === s.id}
+                          onChange={(e) => void handleQuickCardPhoto(s.id, e)}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                  </div>
 
                   {canManage && (
                     <select

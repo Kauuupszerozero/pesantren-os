@@ -12,7 +12,17 @@ import { supabase } from "../../lib/supabase";
 import { useAuth } from "./AuthContext";
 
 export function ProfilePage() {
-  const { user, profile, roles, signOut, refreshProfile } = useAuth();
+  const { user, profile, roles, hasRole, signOut, refreshProfile } = useAuth();
+  const isWaliOnly =
+    hasRole("wali_santri") &&
+    !hasRole([
+      "pimpinan_pondok",
+      "admin_it",
+      "admin_sekretariat",
+      "bendahara",
+      "kepala_bagian",
+      "ustaz_pengurus",
+    ]);
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
@@ -51,7 +61,7 @@ export function ProfilePage() {
 
     let nextPhotoPath = profile?.photoPath ?? null;
 
-    if (pendingPhotoFile) {
+    if (!isWaliOnly && pendingPhotoFile) {
       const ext = pendingPhotoFile.name.split(".").pop()?.toLowerCase() || "jpg";
       const filePath = `profiles/${user.id}/${Date.now()}.${ext}`;
       const { error: uploadErr } = await supabase.storage
@@ -170,7 +180,8 @@ export function ProfilePage() {
         )}
 
         <form onSubmit={handleSave} className="space-y-3">
-          {/* Foto Profil + Preview Sebelum Publish */}
+          {/* Foto Profil + Preview Sebelum Publish (Khusus Staf, Pengajar & Pimpinan) */}
+          {!isWaliOnly && (
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
               Foto Profil (Preview Sebelum Simpan)
@@ -220,6 +231,7 @@ export function ProfilePage() {
               </div>
             </div>
           </div>
+          )}
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
