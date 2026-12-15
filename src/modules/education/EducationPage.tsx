@@ -3,13 +3,12 @@ import {
   AlertCircle,
   BookOpen,
   CalendarDays,
-  Check,
   Loader2,
   Trash2,
-  X,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../users/AuthContext";
+import { AttendanceMatrixSection } from "./AttendanceMatrixSection";
 
 type TabKey = "master" | "schedules" | "activities" | "attendance" | "grades";
 type PeriodType = "harian" | "bulanan" | "tahunan";
@@ -74,16 +73,6 @@ const PERIOD_BADGE: Record<PeriodType, string> = {
   tahunan: "bg-amber-50 text-amber-800 border-amber-200",
 };
 
-const DEFAULT_DAILY_HABITS = [
-  "Sholat Subuh",
-  "Sholat Dzuhur",
-  "Sholat Ashar",
-  "Sholat Maghrib",
-  "Sholat Isya",
-  "KBM Pagi",
-  "Tahfidz / Setoran",
-  "Kajian Kitab",
-];
 
 const SHORT_DAYS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 
@@ -135,15 +124,6 @@ export function EducationPage() {
   const [attMonth, setAttMonth] = useState(
     new Date().toISOString().slice(0, 7)
   );
-  const [customHabitInput, setCustomHabitInput] = useState("");
-  const [customHabits, setCustomHabits] = useState<string[]>([]);
-  const [showNoteForm, setShowNoteForm] = useState(false);
-  const [attActivityType, setAttActivityType] = useState("Sholat Subuh");
-  const [attStatus, setAttStatus] = useState("izin");
-  const [attDate, setAttDate] = useState(
-    new Date().toISOString().slice(0, 10)
-  );
-  const [attNotes, setAttNotes] = useState("");
 
   const [grdStudentId, setGrdStudentId] = useState("");
   const [grdSubjectId, setGrdSubjectId] = useState("");
@@ -305,83 +285,8 @@ export function EducationPage() {
     await loadAll();
   };
 
-  const handleToggleHabitCheck = async (habitName: string, dateStr: string) => {
-    if (!supabase || !canRecord || !user || !attStudentId) return;
-    setError(null);
 
-    const existing = attendance.find(
-      (a) => a.activity_type === habitName && a.attendance_date === dateStr
-    );
 
-    if (existing) {
-      const { error: delErr } = await supabase
-        .from("attendance")
-        .delete()
-        .eq("id", existing.id);
-      if (delErr) {
-        setError(`Gagal memperbarui absensi: ${delErr.message}`);
-        return;
-      }
-    } else {
-      const { error: insErr } = await supabase.from("attendance").insert({
-        student_id: attStudentId,
-        activity_type: habitName,
-        status: "hadir",
-        attendance_date: dateStr,
-        recorded_by: user.id,
-      });
-      if (insErr) {
-        setError(`Gagal menyimpan absensi: ${insErr.message}`);
-        return;
-      }
-    }
-
-    await loadMonthAttendance();
-  };
-
-  const handleAddDetailedAttendance = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!supabase || !user || !attStudentId) return;
-    setError(null);
-
-    const existing = attendance.find(
-      (a) =>
-        a.activity_type === attActivityType && a.attendance_date === attDate
-    );
-
-    if (existing) {
-      await supabase
-        .from("attendance")
-        .update({ status: attStatus, notes: attNotes.trim() || null })
-        .eq("id", existing.id);
-    } else {
-      await supabase.from("attendance").insert({
-        student_id: attStudentId,
-        activity_type: attActivityType,
-        status: attStatus,
-        attendance_date: attDate,
-        notes: attNotes.trim() || null,
-        recorded_by: user.id,
-      });
-    }
-
-    setAttNotes("");
-    setShowNoteForm(false);
-    await loadMonthAttendance();
-  };
-
-  const handleAddCustomHabit = (e: FormEvent) => {
-    e.preventDefault();
-    const trimmed = customHabitInput.trim();
-    if (!trimmed) return;
-    if (
-      !DEFAULT_DAILY_HABITS.includes(trimmed) &&
-      !customHabits.includes(trimmed)
-    ) {
-      setCustomHabits((prev) => [...prev, trimmed]);
-    }
-    setCustomHabitInput("");
-  };
 
   const handleAddGrade = async (e: FormEvent) => {
     e.preventDefault();
@@ -426,13 +331,6 @@ export function EducationPage() {
     });
   }
 
-  const allHabits = Array.from(
-    new Set([
-      ...DEFAULT_DAILY_HABITS,
-      ...customHabits,
-      ...attendance.map((a) => a.activity_type).filter(Boolean),
-    ])
-  );
 
   return (
     <div className="space-y-4">
@@ -843,300 +741,16 @@ export function EducationPage() {
           )}
 
           {tab === "attendance" && (
-            <section className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-bold text-primary font-heading">
-                    Matriks Absensi Harian Santri
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    {canRecord
-                      ? "Ketuk kotak tanggal untuk mencentang kehadiran Sholat Berjamaah, KBM, Tahfidz, dan kegiatan lainnya."
-                      : "Rekap kehadiran harian anak per kegiatan dalam satu bulan."}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  {(canRecord || students.length > 1) && (
-                    <select
-                      value={attStudentId}
-                      onChange={(e) => setAttStudentId(e.target.value)}
-                      className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white font-semibold text-primary"
-                    >
-                      {students.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {st.nis} — {st.full_name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-
-                  <input
-                    type="month"
-                    value={attMonth}
-                    onChange={(e) => setAttMonth(e.target.value)}
-                    className="px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white font-semibold text-primary"
-                  />
-                </div>
-              </div>
-
-              {students.length === 0 ? (
-                <p className="py-6 text-center text-xs text-slate-400">
-                  Belum ada data santri yang dapat ditampilkan.
-                </p>
-              ) : (
-                <>
-                  {/* Matriks Absensi Bulanan Bergaya Habit Tracker */}
-                  <div className="overflow-x-auto rounded-xl border border-slate-300 shadow-sm">
-                    <table className="border-collapse text-xs w-max min-w-full">
-                      <thead>
-                        {/* Baris 1: Judul Kiri + Grup Minggu 1..5 */}
-                        <tr className="bg-primary text-white">
-                          <th className="sticky left-0 z-20 bg-primary px-3 py-2 text-left font-bold border-r border-white/15 min-w-[160px]">
-                            Kegiatan Harian
-                          </th>
-                          <th className="sticky left-[160px] z-20 bg-primary px-2.5 py-2 text-center font-bold border-r border-white/20 min-w-[56px]">
-                            Total
-                          </th>
-                          {weekGroups.map((wg) => (
-                            <th
-                              key={wg.label}
-                              colSpan={wg.count}
-                              className="bg-[#6ea8d3] text-slate-900 font-bold text-center py-1.5 px-2 border-r border-white/50"
-                            >
-                              {wg.label}
-                            </th>
-                          ))}
-                        </tr>
-
-                        {/* Baris 2: Jumlah Kegiatan + Tanggal 1..31 */}
-                        <tr className="bg-[#2a4a6a] text-white text-[11px]">
-                          <th className="sticky left-0 z-20 bg-[#2a4a6a] px-3 py-1.5 text-left font-medium border-r border-white/15">
-                            Jumlah Kegiatan: {allHabits.length}
-                          </th>
-                          <th className="sticky left-[160px] z-20 bg-[#2a4a6a] px-2.5 py-1.5 text-center font-medium border-r border-white/20">
-                            Hadir
-                          </th>
-                          {daysList.map((d) => (
-                            <th
-                              key={`num-${d.dayNum}`}
-                              className="bg-[#93c1e3] text-slate-900 font-bold text-center py-1 w-8 min-w-[32px] border-r border-white/40"
-                            >
-                              {d.dayNum}
-                            </th>
-                          ))}
-                        </tr>
-
-                        {/* Baris 3: Nama Hari (Sen..Min) */}
-                        <tr className="bg-[#1e3a56] text-white text-[10px]">
-                          <th className="sticky left-0 z-20 bg-[#1e3a56] px-3 py-1 text-left font-normal text-slate-300 border-r border-white/15">
-                            Bulan {attMonth}
-                          </th>
-                          <th className="sticky left-[160px] z-20 bg-[#1e3a56] px-2 py-1 border-r border-white/20" />
-                          {daysList.map((d) => (
-                            <th
-                              key={`day-${d.dayNum}`}
-                              className="bg-[#a8cfeb] text-slate-800 font-semibold text-center py-1 border-r border-white/40"
-                            >
-                              {d.dayLabel}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-
-                      <tbody className="divide-y divide-slate-200 bg-white">
-                        {allHabits.map((habit) => {
-                          const hadirCount = attendance.filter(
-                            (a) =>
-                              a.activity_type === habit && a.status === "hadir"
-                          ).length;
-
-                          return (
-                            <tr key={habit} className="hover:bg-slate-50">
-                              <td className="sticky left-0 z-10 bg-white px-3 py-2 font-semibold text-primary border-r border-slate-200 whitespace-nowrap">
-                                {habit}
-                              </td>
-                              <td className="sticky left-[160px] z-10 bg-slate-50 px-2.5 py-2 text-center font-bold text-secondary border-r border-slate-200">
-                                {hadirCount}
-                              </td>
-
-                              {daysList.map((d) => {
-                                const record = attendance.find(
-                                  (a) =>
-                                    a.activity_type === habit &&
-                                    a.attendance_date === d.dateStr
-                                );
-                                const status = record?.status;
-
-                                return (
-                                  <td
-                                    key={`${habit}-${d.dayNum}`}
-                                    className="p-1 text-center border-r border-slate-100"
-                                  >
-                                    <button
-                                      type="button"
-                                      disabled={!canRecord}
-                                      title={
-                                        record?.notes
-                                          ? `${habit} (${d.dateStr}): ${status} — ${record.notes}`
-                                          : `${habit} (${d.dateStr}): ${
-                                              status ?? "Belum dicatat"
-                                            }`
-                                      }
-                                      onClick={() =>
-                                        void handleToggleHabitCheck(
-                                          habit,
-                                          d.dateStr
-                                        )
-                                      }
-                                      className={`w-6 h-6 rounded border inline-flex items-center justify-center transition ${
-                                        status === "hadir"
-                                          ? "bg-emerald-500 border-emerald-600 text-white"
-                                          : status === "alpha"
-                                            ? "bg-red-500 border-red-600 text-white"
-                                            : status === "izin" ||
-                                                status === "sakit"
-                                              ? "bg-amber-400 border-amber-500 text-white font-bold text-[10px]"
-                                              : "bg-white border-[#8bbce0] hover:bg-sky-50"
-                                      } ${
-                                        canRecord
-                                          ? "cursor-pointer"
-                                          : "cursor-default"
-                                      }`}
-                                    >
-                                      {status === "hadir" && (
-                                        <Check className="w-3.5 h-3.5 stroke-[3]" />
-                                      )}
-                                      {status === "alpha" && (
-                                        <X className="w-3.5 h-3.5 stroke-[3]" />
-                                      )}
-                                      {status === "izin" && "I"}
-                                      {status === "sakit" && "S"}
-                                    </button>
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  {/* Legenda & Aksi Tambahan */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-600">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-4 h-4 rounded bg-emerald-500 text-white inline-flex items-center justify-center">
-                          <Check className="w-3 h-3" />
-                        </span>
-                        Hadir
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-4 h-4 rounded bg-amber-400 text-white font-bold text-[9px] inline-flex items-center justify-center">
-                          I/S
-                        </span>
-                        Izin / Sakit
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-4 h-4 rounded bg-red-500 text-white inline-flex items-center justify-center">
-                          <X className="w-3 h-3" />
-                        </span>
-                        Alpha
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <span className="w-4 h-4 rounded bg-white border border-[#8bbce0] inline-block" />
-                        Belum dicatat
-                      </span>
-                    </div>
-
-                    {canRecord && (
-                      <button
-                        type="button"
-                        onClick={() => setShowNoteForm((v) => !v)}
-                        className="text-xs font-semibold text-secondary hover:underline"
-                      >
-                        {showNoteForm
-                          ? "Tutup Input Izin/Sakit/Alpha"
-                          : "+ Catat Izin / Sakit / Alpha"}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Tambah Baris Kegiatan Baru + Form Izin/Sakit/Alpha untuk Pengurus */}
-                  {canRecord && (
-                    <div className="space-y-3 pt-2 border-t border-slate-100">
-                      <form
-                        onSubmit={handleAddCustomHabit}
-                        className="flex flex-col sm:flex-row gap-2"
-                      >
-                        <input
-                          type="text"
-                          value={customHabitInput}
-                          onChange={(e) => setCustomHabitInput(e.target.value)}
-                          placeholder="Tambah baris kegiatan baru (mis: Sholat Dhuha / Piket Asrama)..."
-                          className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200"
-                        />
-                        <button
-                          type="submit"
-                          className="px-3.5 py-2 rounded-xl bg-primary text-white text-xs font-semibold"
-                        >
-                          + Tambah Baris Kegiatan
-                        </button>
-                      </form>
-
-                      {showNoteForm && (
-                        <form
-                          onSubmit={handleAddDetailedAttendance}
-                          className="rounded-xl bg-canvas border border-slate-200 p-3 grid grid-cols-1 sm:grid-cols-5 gap-2"
-                        >
-                          <select
-                            value={attActivityType}
-                            onChange={(e) => setAttActivityType(e.target.value)}
-                            className="px-2.5 py-2 text-xs rounded-xl border border-slate-300 bg-white"
-                          >
-                            {allHabits.map((h) => (
-                              <option key={h} value={h}>
-                                {h}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            type="date"
-                            value={attDate}
-                            onChange={(e) => setAttDate(e.target.value)}
-                            className="px-2.5 py-2 text-xs rounded-xl border border-slate-300 bg-white"
-                          />
-                          <select
-                            value={attStatus}
-                            onChange={(e) => setAttStatus(e.target.value)}
-                            className="px-2.5 py-2 text-xs rounded-xl border border-slate-300 bg-white"
-                          >
-                            <option value="izin">Izin</option>
-                            <option value="sakit">Sakit</option>
-                            <option value="alpha">Alpha</option>
-                            <option value="hadir">Hadir</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={attNotes}
-                            onChange={(e) => setAttNotes(e.target.value)}
-                            placeholder="Alasan / Keterangan..."
-                            className="px-2.5 py-2 text-xs rounded-xl border border-slate-300 bg-white"
-                          />
-                          <button
-                            type="submit"
-                            className="px-3 py-2 rounded-xl bg-secondary text-white text-xs font-semibold"
-                          >
-                            Simpan Status
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-            </section>
+            <AttendanceMatrixSection
+              students={students}
+              attStudentId={attStudentId}
+              setAttStudentId={setAttStudentId}
+              attMonth={attMonth}
+              setAttMonth={setAttMonth}
+              attendance={attendance}
+              onReloadMonth={loadMonthAttendance}
+              onError={setError}
+            />
           )}
 
           {tab === "grades" && (
