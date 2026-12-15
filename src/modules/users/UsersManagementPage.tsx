@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "./AuthContext";
+import { ProfileBiodataModal } from "./ProfileBiodataModal";
 
 interface RoleOption {
   id: string;
@@ -58,6 +59,16 @@ interface AccountItem {
   email: string | null;
   phone: string | null;
   isActive: boolean;
+  photoPath: string | null;
+  nip: string | null;
+  gender: string | null;
+  birthPlace: string | null;
+  birthDate: string | null;
+  address: string | null;
+  education: string | null;
+  specialty: string | null;
+  joinYear: number | null;
+  bioNotes: string | null;
   roles: AssignedRole[];
   linkedChildren: LinkedChild[];
 }
@@ -123,6 +134,8 @@ export function UsersManagementPage() {
   // State konfirmasi hapus akun
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
+  const [biodataUserId, setBiodataUserId] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!supabase) return;
@@ -132,7 +145,7 @@ export function UsersManagementPage() {
       await Promise.all([
         supabase
           .from("profiles")
-          .select("id, full_name, email, phone, is_active")
+          .select("id, full_name, email, phone, is_active, photo_path, nip, gender, birth_place, birth_date, address, education, specialty, join_year, bio_notes")
           .order("full_name", { ascending: true }),
         supabase
           .from("user_roles")
@@ -220,10 +233,37 @@ export function UsersManagementPage() {
         email: p.email,
         phone: p.phone,
         isActive: Boolean(p.is_active),
+        photoPath: p.photo_path ?? null,
+        nip: p.nip ?? null,
+        gender: p.gender ?? null,
+        birthPlace: p.birth_place ?? null,
+        birthDate: p.birth_date ?? null,
+        address: p.address ?? null,
+        education: p.education ?? null,
+        specialty: p.specialty ?? null,
+        joinYear: p.join_year ?? null,
+        bioNotes: p.bio_notes ?? null,
         roles: roleMap.get(p.id) ?? [],
         linkedChildren: childMap.get(p.id) ?? [],
       }));
       setAccounts(mapped);
+      const photoPaths = mapped
+        .map((m) => m.photoPath)
+        .filter((x): x is string => Boolean(x));
+      if (photoPaths.length > 0 && supabase) {
+        const { data: signedData } = await supabase.storage
+          .from("pesantren-media")
+          .createSignedUrls(photoPaths, 3600);
+        if (signedData) {
+          const map: Record<string, string> = {};
+          signedData.forEach((item) => {
+            if (item.path && item.signedUrl) map[item.path] = item.signedUrl;
+          });
+          setPhotoUrls(map);
+        }
+      } else {
+        setPhotoUrls({});
+      }
     }
 
     setLoading(false);
@@ -791,7 +831,24 @@ export function UsersManagementPage() {
                 className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3"
               >
                 <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
-                  <div>
+                  <div className="flex items-start gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setBiodataUserId(acc.id)}
+                      className="w-12 h-12 rounded-2xl bg-primary text-white font-bold text-sm flex items-center justify-center overflow-hidden shrink-0 border border-slate-200"
+                      title="Lihat / edit biodata & foto"
+                    >
+                      {acc.photoPath && photoUrls[acc.photoPath] ? (
+                        <img
+                          src={photoUrls[acc.photoPath]}
+                          alt={acc.fullName}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>{acc.fullName.trim().slice(0, 2).toUpperCase()}</span>
+                      )}
+                    </button>
+                    <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-bold text-primary font-heading">
                         {acc.fullName}
@@ -815,10 +872,19 @@ export function UsersManagementPage() {
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {acc.email || "-"} {acc.phone ? `• ${acc.phone}` : ""}
+                      {acc.specialty ? ` • ${acc.specialty}` : ""}
                     </p>
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBiodataUserId(acc.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                    >
+                      Biodata & Foto
+                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -1100,6 +1166,18 @@ export function UsersManagementPage() {
           })}
         </div>
       )}
+      <ProfileBiodataModal
+        account={accounts.find((a) => a.id === biodataUserId) ?? null}
+        photoUrl={
+          (() => {
+            const target = accounts.find((a) => a.id === biodataUserId);
+            return target?.photoPath ? photoUrls[target.photoPath] ?? null : null;
+          })()
+        }
+        onClose={() => setBiodataUserId(null)}
+        onUpdated={loadData}
+        onError={(msg) => setMessage({ type: "error", text: msg })}
+      />
     </div>
   );
 }
