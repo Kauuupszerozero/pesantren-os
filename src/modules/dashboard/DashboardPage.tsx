@@ -23,6 +23,7 @@ import {
 
 interface WaliChildPaymentSummary {
   studentName: string | null;
+  studentPhotoUrl: string | null;
   paidMonths: number[];
   unpaidOtherCount: number;
 }
@@ -72,6 +73,7 @@ export function DashboardPage() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [waliSummary, setWaliSummary] = useState<WaliChildPaymentSummary>({
     studentName: null,
+    studentPhotoUrl: null,
     paidMonths: [],
     unpaidOtherCount: 0,
   });
@@ -91,7 +93,7 @@ export function DashboardPage() {
       if (isWaliOnly && supabase) {
         const { data: stdData } = await supabase
           .from("students")
-          .select("id, full_name")
+          .select("id, full_name, photo_path")
           .limit(1);
 
         const child = stdData?.[0];
@@ -109,14 +111,23 @@ export function DashboardPage() {
               .eq("is_paid", false),
           ]);
 
+          let studentPhotoUrl: string | null = null;
+          if (child.photo_path) {
+            const { data: signed } = await supabase.storage
+              .from("pesantren-media")
+              .createSignedUrl(child.photo_path, 3600);
+            studentPhotoUrl = signed?.signedUrl ?? null;
+          }
           setWaliSummary({
             studentName: child.full_name,
+            studentPhotoUrl,
             paidMonths: (mRes.data ?? []).filter((r) => (r.year === currentYear && r.month >= 7) || (r.year === currentYear + 1 && r.month <= 6)).map((r) => r.month),
             unpaidOtherCount: (oRes.data ?? []).length,
           });
         } else {
           setWaliSummary({
             studentName: null,
+            studentPhotoUrl: null,
             paidMonths: [],
             unpaidOtherCount: 0,
           });
@@ -138,7 +149,23 @@ export function DashboardPage() {
   return (
     <div className="space-y-4">
       <section className="bg-primary text-white rounded-2xl p-5 flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <Link
+            to="/profil"
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/25 text-white font-bold text-base flex items-center justify-center overflow-hidden shrink-0"
+            title="Lihat / ubah foto profil"
+          >
+            {profile?.photoUrl ? (
+              <img
+                src={profile.photoUrl}
+                alt={displayName}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <span>{displayName.trim().slice(0, 2).toUpperCase()}</span>
+            )}
+          </Link>
+          <div className="min-w-0">
           <p className="text-xs uppercase tracking-wider text-accent font-semibold">
             M01 • Dashboard Terpadu
           </p>
@@ -153,6 +180,7 @@ export function DashboardPage() {
                 : "Belum ditetapkan"}
             </span>
           </p>
+          </div>
         </div>
         <button
           type="button"

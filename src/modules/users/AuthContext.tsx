@@ -45,17 +45,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: profileData } = await supabase
       .from("profiles")
-      .select("id, full_name, email, phone, is_active")
+      .select("id, full_name, email, phone, is_active, photo_path")
       .eq("id", userId)
       .maybeSingle();
 
     if (profileData) {
+      let signedPhotoUrl: string | null = null;
+      if (profileData.photo_path) {
+        const { data: signed } = await supabase.storage
+          .from("pesantren-media")
+          .createSignedUrl(profileData.photo_path, 3600);
+        signedPhotoUrl = signed?.signedUrl ?? null;
+      }
       setProfile({
         id: profileData.id,
         fullName: profileData.full_name ?? "",
         email: profileData.email ?? null,
         phone: profileData.phone ?? null,
         isActive: Boolean(profileData.is_active),
+        photoPath: profileData.photo_path ?? null,
+        photoUrl: signedPhotoUrl,
       });
     } else {
       setProfile(null);

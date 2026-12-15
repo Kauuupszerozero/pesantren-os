@@ -19,4 +19,6 @@ export interface UserProfile {
   email: string | null;
   phone: string | null;
   isActive: boolean;
+  photoPath?: string | null;
+  photoUrl?: string | null;
 }
