@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   AlertCircle,
+  Building2,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
+  Download,
   Loader2,
   Plus,
+  QrCode,
+  Settings,
   Trash2,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
@@ -40,19 +46,36 @@ interface OtherPaymentRow {
   notes: string | null;
 }
 
-const MONTHS = [
-  { num: 1, short: "Jan", full: "Januari" },
-  { num: 2, short: "Feb", full: "Februari" },
-  { num: 3, short: "Mar", full: "Maret" },
-  { num: 4, short: "Apr", full: "April" },
-  { num: 5, short: "Mei", full: "Mei" },
-  { num: 6, short: "Jun", full: "Juni" },
-  { num: 7, short: "Jul", full: "Juli" },
-  { num: 8, short: "Agu", full: "Agustus" },
-  { num: 9, short: "Sep", full: "September" },
-  { num: 10, short: "Okt", full: "Oktober" },
-  { num: 11, short: "Nov", full: "November" },
-  { num: 12, short: "Des", full: "Desember" },
+interface PaymentSettings {
+  bank_name: string;
+  bank_account_number: string;
+  bank_account_holder: string;
+  qris_image_path: string | null;
+  payment_instructions: string | null;
+}
+
+interface AcademicMonthSlot {
+  month: number;
+  yearOffset: 0 | 1;
+  short: string;
+  full: string;
+  semester: "Ganjil" | "Genap";
+}
+
+// Urutan Tahun Ajaran: Juli - Desember (Ganjil), Januari - Juni (Genap)
+const ACADEMIC_MONTHS: AcademicMonthSlot[] = [
+  { month: 7, yearOffset: 0, short: "Jul", full: "Juli", semester: "Ganjil" },
+  { month: 8, yearOffset: 0, short: "Agu", full: "Agustus", semester: "Ganjil" },
+  { month: 9, yearOffset: 0, short: "Sep", full: "September", semester: "Ganjil" },
+  { month: 10, yearOffset: 0, short: "Okt", full: "Oktober", semester: "Ganjil" },
+  { month: 11, yearOffset: 0, short: "Nov", full: "November", semester: "Ganjil" },
+  { month: 12, yearOffset: 0, short: "Des", full: "Desember", semester: "Ganjil" },
+  { month: 1, yearOffset: 1, short: "Jan", full: "Januari", semester: "Genap" },
+  { month: 2, yearOffset: 1, short: "Feb", full: "Februari", semester: "Genap" },
+  { month: 3, yearOffset: 1, short: "Mar", full: "Maret", semester: "Genap" },
+  { month: 4, yearOffset: 1, short: "Apr", full: "April", semester: "Genap" },
+  { month: 5, yearOffset: 1, short: "Mei", full: "Mei", semester: "Genap" },
+  { month: 6, yearOffset: 1, short: "Jun", full: "Juni", semester: "Genap" },
 ];
 
 function formatRupiah(amount: number) {
@@ -61,6 +84,11 @@ function formatRupiah(amount: number) {
     currency: "IDR",
     maximumFractionDigits: 0,
   }).format(amount || 0);
+}
+
+function getDefaultAcademicStartYear() {
+  const now = new Date();
+  return now.getMonth() + 1 >= 7 ? now.getFullYear() : now.getFullYear() - 1;
 }
 
 export function StudentPaymentsPage() {
@@ -72,17 +100,24 @@ export function StudentPaymentsPage() {
     "bendahara",
   ]);
 
-  const currentYear = new Date().getFullYear();
-  const [selectedYear, setSelectedYear] = useState(currentYear);
+  const defaultStartYear = getDefaultAcademicStartYear();
+  const [startYear, setStartYear] = useState(defaultStartYear);
   const [students, setStudents] = useState<StudentItem[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [monthlyRows, setMonthlyRows] = useState<MonthlyPaymentRow[]>([]);
   const [otherRows, setOtherRows] = useState<OtherPaymentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Pengaturan nominal SPP default saat admin klik ceklis bulan
+  // Input Admin untuk ceklis bulanan (nominal, uraian, tanggal bayar)
   const [defaultMonthlyAmount, setDefaultMonthlyAmount] = useState("500000");
+  const [defaultMonthlyNotes, setDefaultMonthlyNotes] = useState(
+    "SPP Bulanan & Uang Makan"
+  );
+  const [monthlyPaidDate, setMonthlyPaidDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
 
   // Form pembayaran lainnya
   const [showOtherForm, setShowOtherForm] = useState(false);
@@ -90,8 +125,54 @@ export function StudentPaymentsPage() {
   const [otherAmount, setOtherAmount] = useState("");
   const [otherDueDate, setOtherDueDate] = useState("");
   const [otherPaid, setOtherPaid] = useState(false);
+  const [otherPaidDate, setOtherPaidDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
   const [otherNotes, setOtherNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  // Pengaturan Transfer Bank & QRIS
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings | null>(
+    null
+  );
+  const [qrisSignedUrl, setQrisSignedUrl] = useState<string | null>(null);
+  const [copiedRek, setCopiedRek] = useState(false);
+  const [showSettingsForm, setShowSettingsForm] = useState(false);
+  const [bankName, setBankName] = useState("");
+  const [bankNumber, setBankNumber] = useState("");
+  const [bankHolder, setBankHolder] = useState("");
+  const [instructions, setInstructions] = useState("");
+  const [qrisFile, setQrisFile] = useState<File | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const loadSettings = useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase
+      .from("payment_settings")
+      .select(
+        "bank_name, bank_account_number, bank_account_holder, qris_image_path, payment_instructions"
+      )
+      .eq("id", 1)
+      .maybeSingle();
+
+    if (data) {
+      const s = data as PaymentSettings;
+      setPaymentSettings(s);
+      setBankName(s.bank_name || "");
+      setBankNumber(s.bank_account_number || "");
+      setBankHolder(s.bank_account_holder || "");
+      setInstructions(s.payment_instructions || "");
+
+      if (s.qris_image_path) {
+        const { data: signed } = await supabase.storage
+          .from("pesantren-media")
+          .createSignedUrl(s.qris_image_path, 3600);
+        setQrisSignedUrl(signed?.signedUrl ?? null);
+      } else {
+        setQrisSignedUrl(null);
+      }
+    }
+  }, []);
 
   const loadStudents = useCallback(async () => {
     if (!supabase) return;
@@ -128,8 +209,7 @@ export function StudentPaymentsPage() {
         .from("student_monthly_payments")
         .select("id, student_id, year, month, amount, is_paid, paid_at, notes")
         .eq("student_id", selectedStudentId)
-        .eq("year", selectedYear)
-        .order("month"),
+        .in("year", [startYear, startYear + 1]),
       supabase
         .from("student_other_payments")
         .select("id, student_id, title, amount, is_paid, due_date, paid_at, notes")
@@ -140,37 +220,56 @@ export function StudentPaymentsPage() {
     if (mRes.error || oRes.error) {
       setError("Gagal memuat data pembayaran.");
     } else {
-      setMonthlyRows((mRes.data as MonthlyPaymentRow[]) ?? []);
+      const allMonthly = (mRes.data as MonthlyPaymentRow[]) ?? [];
+      const academicOnly = allMonthly.filter(
+        (r) =>
+          (r.year === startYear && r.month >= 7) ||
+          (r.year === startYear + 1 && r.month <= 6)
+      );
+      setMonthlyRows(academicOnly);
       setOtherRows((oRes.data as OtherPaymentRow[]) ?? []);
     }
-  }, [selectedStudentId, selectedYear]);
+  }, [selectedStudentId, startYear]);
 
   useEffect(() => {
+    void loadSettings();
     void loadStudents();
-  }, [loadStudents]);
+  }, [loadSettings, loadStudents]);
 
   useEffect(() => {
     void loadPayments();
   }, [loadPayments]);
 
-  const handleToggleMonth = async (monthNum: number) => {
+  const handleToggleMonth = async (slot: AcademicMonthSlot) => {
     if (!supabase || !canManage || !selectedStudentId || !user) return;
     setError(null);
+    setSuccessMsg(null);
 
-    const existing = monthlyRows.find((r) => r.month === monthNum);
+    const targetYear = startYear + slot.yearOffset;
+    const existing = monthlyRows.find(
+      (r) => r.year === targetYear && r.month === slot.month
+    );
     const nextPaid = existing ? !existing.is_paid : true;
     const amountVal = existing?.amount ?? (Number(defaultMonthlyAmount) || 0);
+    const notesVal =
+      existing?.notes ?? (defaultMonthlyNotes.trim() || "SPP Bulanan");
+    const paidAtVal = nextPaid
+      ? monthlyPaidDate
+        ? new Date(`${monthlyPaidDate}T12:00:00`).toISOString()
+        : new Date().toISOString()
+      : null;
 
     const { error: upsertErr } = await supabase
       .from("student_monthly_payments")
       .upsert(
         {
           student_id: selectedStudentId,
-          year: selectedYear,
-          month: monthNum,
+          year: targetYear,
+          month: slot.month,
           amount: amountVal,
           is_paid: nextPaid,
-          paid_at: nextPaid ? new Date().toISOString() : null,
+          paid_at: paidAtVal,
+          notes: notesVal,
           updated_by: user.id,
         },
         { onConflict: "student_id,year,month" }
@@ -189,6 +288,13 @@ export function StudentPaymentsPage() {
     if (!supabase || !user || !selectedStudentId || !otherTitle.trim()) return;
     setSubmitting(true);
     setError(null);
+    setSuccessMsg(null);
+
+    const paidAtVal = otherPaid
+      ? otherPaidDate
+        ? new Date(`${otherPaidDate}T12:00:00`).toISOString()
+        : new Date().toISOString()
+      : null;
 
     const { error: insertErr } = await supabase
       .from("student_other_payments")
@@ -198,7 +304,7 @@ export function StudentPaymentsPage() {
         amount: Number(otherAmount) || 0,
         is_paid: otherPaid,
         due_date: otherDueDate || null,
-        paid_at: otherPaid ? new Date().toISOString() : null,
+        paid_at: paidAtVal,
         notes: otherNotes.trim() || null,
         created_by: user.id,
       });
@@ -238,6 +344,90 @@ export function StudentPaymentsPage() {
     await loadPayments();
   };
 
+  const handleSavePaymentSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!supabase || !user || !canManage) return;
+    setSavingSettings(true);
+    setError(null);
+    setSuccessMsg(null);
+
+    let qrisPath = paymentSettings?.qris_image_path ?? null;
+
+    if (qrisFile) {
+      if (!qrisFile.type.startsWith("image/")) {
+        setError("File QRIS harus berupa gambar (PNG/JPG).");
+        setSavingSettings(false);
+        return;
+      }
+      const ext = qrisFile.name.split(".").pop() || "png";
+      const targetPath = `qris/qris-pesantren-${Date.now()}.${ext}`;
+      const { error: uploadErr } = await supabase.storage
+        .from("pesantren-media")
+        .upload(targetPath, qrisFile, {
+          contentType: qrisFile.type,
+          upsert: true,
+        });
+
+      if (uploadErr) {
+        setError(`Gagal mengunggah gambar QRIS: ${uploadErr.message}`);
+        setSavingSettings(false);
+        return;
+      }
+      qrisPath = targetPath;
+    }
+
+    const { error: saveErr } = await supabase.from("payment_settings").upsert({
+      id: 1,
+      bank_name: bankName.trim(),
+      bank_account_number: bankNumber.trim(),
+      bank_account_holder: bankHolder.trim(),
+      qris_image_path: qrisPath,
+      payment_instructions: instructions.trim() || null,
+      updated_by: user.id,
+    });
+
+    if (saveErr) {
+      setError(`Gagal menyimpan metode pembayaran: ${saveErr.message}`);
+      setSavingSettings(false);
+      return;
+    }
+
+    setQrisFile(null);
+    setShowSettingsForm(false);
+    setSavingSettings(false);
+    setSuccessMsg("Informasi Transfer Bank & QRIS berhasil disimpan.");
+    await loadSettings();
+  };
+
+  const handleCopyRekening = async () => {
+    if (!paymentSettings?.bank_account_number) return;
+    try {
+      await navigator.clipboard.writeText(paymentSettings.bank_account_number);
+      setCopiedRek(true);
+      setTimeout(() => setCopiedRek(false), 2000);
+    } catch {
+      setError("Gagal menyalin nomor rekening.");
+    }
+  };
+
+  const handleDownloadQris = async () => {
+    if (!qrisSignedUrl) return;
+    try {
+      const response = await fetch(qrisSignedUrl);
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = "QRIS-Pesantren.png";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(blobUrl);
+    } catch {
+      window.open(qrisSignedUrl, "_blank", "noopener,noreferrer");
+    }
+  };
+
   const activeStudent = students.find((s) => s.id === selectedStudentId);
   const paidMonthsCount = monthlyRows.filter((r) => r.is_paid).length;
   const unpaidOtherCount = otherRows.filter((r) => !r.is_paid).length;
@@ -251,21 +441,23 @@ export function StudentPaymentsPage() {
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {canManage
-              ? "Kelola ceklis SPP bulanan dan tagihan lainnya per santri."
-              : "Pantau status lunas/belum lunas pembayaran bulanan dan tagihan lainnya."}
+              ? "Kelola ceklis SPP (Juli–Juni), uraian, tanggal bayar, dan rekening/QRIS."
+              : "Pantau status lunas/belum lunas, rincian pembayaran, dan kanal transfer/QRIS."}
           </p>
         </div>
 
         <select
-          value={selectedYear}
-          onChange={(e) => setSelectedYear(Number(e.target.value))}
+          value={startYear}
+          onChange={(e) => setStartYear(Number(e.target.value))}
           className="rounded-xl border border-slate-200 bg-surface px-3 py-2 text-xs font-semibold text-primary"
         >
-          {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
-            <option key={yr} value={yr}>
-              Tahun {yr}
-            </option>
-          ))}
+          {[defaultStartYear - 1, defaultStartYear, defaultStartYear + 1].map(
+            (yr) => (
+              <option key={yr} value={yr}>
+                TA {yr}/{yr + 1} (Jul–Jun)
+              </option>
+            )
+          )}
         </select>
       </div>
 
@@ -273,6 +465,12 @@ export function StudentPaymentsPage() {
         <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">
+          {successMsg}
         </div>
       )}
 
@@ -292,28 +490,28 @@ export function StudentPaymentsPage() {
         </div>
       ) : (
         <>
-          {/* Pilih Santri (untuk Admin/Bendahara atau jika Wali punya >1 anak) */}
-          {(canManage || students.length > 1) && (
-            <div className="bg-surface rounded-2xl border border-slate-200 p-3.5 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-              <div className="flex-1">
-                <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                  Pilih Santri
-                </label>
-                <select
-                  value={selectedStudentId}
-                  onChange={(e) => setSelectedStudentId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white font-semibold text-primary"
-                >
-                  {students.map((st) => (
-                    <option key={st.id} value={st.id}>
-                      {st.nis} — {st.full_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          {/* Kontrol Admin / Bendahara */}
+          {canManage && (
+            <div className="bg-surface rounded-2xl border border-slate-200 p-3.5 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Pilih Santri
+                  </label>
+                  <select
+                    value={selectedStudentId}
+                    onChange={(e) => setSelectedStudentId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white font-semibold text-primary"
+                  >
+                    {students.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.nis} — {st.full_name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              {canManage && (
-                <div className="sm:w-52">
+                <div>
                   <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                     Nominal Bulanan (Rp)
                   </label>
@@ -325,7 +523,51 @@ export function StudentPaymentsPage() {
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                   />
                 </div>
-              )}
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Uraian Pembayaran
+                  </label>
+                  <input
+                    type="text"
+                    value={defaultMonthlyNotes}
+                    onChange={(e) => setDefaultMonthlyNotes(e.target.value)}
+                    placeholder="SPP Bulanan & Uang Makan"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Tanggal Pembayaran
+                  </label>
+                  <input
+                    type="date"
+                    value={monthlyPaidDate}
+                    onChange={(e) => setMonthlyPaidDate(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!canManage && students.length > 1 && (
+            <div className="bg-surface rounded-2xl border border-slate-200 p-3.5">
+              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                Pilih Santri
+              </label>
+              <select
+                value={selectedStudentId}
+                onChange={(e) => setSelectedStudentId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white font-semibold text-primary"
+              >
+                {students.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.nis} — {st.full_name}
+                  </option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -346,7 +588,7 @@ export function StudentPaymentsPage() {
               <div className="flex items-center gap-4 text-xs">
                 <div>
                   <span className="text-slate-300 block text-[10px]">
-                    Bulanan ({selectedYear})
+                    TA {startYear}/{startYear + 1}
                   </span>
                   <strong className="text-sm text-emerald-300">
                     {paidMonthsCount} / 12 Lunas
@@ -366,31 +608,32 @@ export function StudentPaymentsPage() {
             </div>
           )}
 
-          {/* Ceklis Pembayaran Bulanan (12 Bulan) */}
+          {/* Ceklis Pembayaran Bulanan (Juli - Juni) */}
           <section className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-bold text-primary font-heading">
-                  Ceklis Pembayaran Bulanan ({selectedYear})
-                </h3>
-                <p className="text-[11px] text-slate-500">
-                  {canManage
-                    ? "Ketuk kotak bulan untuk menandai Lunas atau Belum Lunas."
-                    : "Visualisasi status pembayaran SPP per bulan."}
-                </p>
-              </div>
+            <div>
+              <h3 className="text-sm font-bold text-primary font-heading">
+                Ceklis Pembayaran Bulanan (TA {startYear}/{startYear + 1})
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                {canManage
+                  ? "Urutan Semester Ganjil (Jul–Des) dan Genap (Jan–Jun). Ketuk bulan untuk menandai Lunas / Belum Lunas."
+                  : "Semester Ganjil (Jul–Des) & Semester Genap (Jan–Jun)."}
+              </p>
             </div>
 
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
-              {MONTHS.map((m) => {
-                const row = monthlyRows.find((r) => r.month === m.num);
+              {ACADEMIC_MONTHS.map((slot) => {
+                const targetYear = startYear + slot.yearOffset;
+                const row = monthlyRows.find(
+                  (r) => r.year === targetYear && r.month === slot.month
+                );
                 const isPaid = Boolean(row?.is_paid);
                 return (
                   <button
-                    key={m.num}
+                    key={`${targetYear}-${slot.month}`}
                     type="button"
                     disabled={!canManage}
-                    onClick={() => void handleToggleMonth(m.num)}
+                    onClick={() => void handleToggleMonth(slot)}
                     className={`rounded-xl border p-3 text-left transition ${
                       isPaid
                         ? "bg-emerald-50 border-emerald-300 text-emerald-900"
@@ -398,7 +641,9 @@ export function StudentPaymentsPage() {
                     } ${canManage ? "hover:border-secondary cursor-pointer" : "cursor-default"}`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold">{m.short}</span>
+                      <span className="text-xs font-bold">
+                        {slot.short} &apos;{String(targetYear).slice(-2)}
+                      </span>
                       {isPaid ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                       ) : (
@@ -406,20 +651,73 @@ export function StudentPaymentsPage() {
                       )}
                     </div>
                     <p
-                      className={`text-[10px] font-semibold mt-1.5 ${
+                      className={`text-[10px] font-semibold mt-1 ${
                         isPaid ? "text-emerald-700" : "text-amber-700"
                       }`}
                     >
                       {isPaid ? "Lunas" : "Belum Lunas"}
                     </p>
-                    {row && row.amount > 0 && (
-                      <p className="text-[10px] text-slate-500 mt-0.5 truncate">
-                        {formatRupiah(row.amount)}
-                      </p>
-                    )}
+                    <p className="text-[9px] text-slate-400 mt-0.5">
+                      {slot.semester}
+                    </p>
                   </button>
                 );
               })}
+            </div>
+
+            {/* List Uraian Pembayaran Bulanan */}
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <h4 className="text-xs font-bold text-primary">
+                Rincian & Uraian Pembayaran Bulanan
+              </h4>
+              <div className="divide-y divide-slate-100 text-xs">
+                {ACADEMIC_MONTHS.map((slot) => {
+                  const targetYear = startYear + slot.yearOffset;
+                  const row = monthlyRows.find(
+                    (r) => r.year === targetYear && r.month === slot.month
+                  );
+                  const isPaid = Boolean(row?.is_paid);
+                  return (
+                    <div
+                      key={`detail-${targetYear}-${slot.month}`}
+                      className="py-2 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <div>
+                        <p className="font-semibold text-primary">
+                          {slot.full} {targetYear}{" "}
+                          <span className="text-[10px] font-normal text-slate-400">
+                            ({slot.semester})
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {row?.notes || "SPP Bulanan"}
+                          {row?.paid_at
+                            ? ` • Dibayar: ${new Date(
+                                row.paid_at
+                              ).toLocaleDateString("id-ID")}`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {row && row.amount > 0 && (
+                          <span className="font-semibold text-slate-700">
+                            {formatRupiah(row.amount)}
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                            isPaid
+                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                              : "bg-amber-50 text-amber-800 border-amber-200"
+                          }`}
+                        >
+                          {isPaid ? "Lunas" : "Belum Lunas"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </section>
 
@@ -451,7 +749,7 @@ export function StudentPaymentsPage() {
                 onSubmit={handleAddOtherPayment}
                 className="rounded-xl bg-canvas border border-slate-200 p-3 space-y-2.5"
               >
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                       Nama Pembayaran *
@@ -490,6 +788,17 @@ export function StudentPaymentsPage() {
                       className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                     />
                   </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Tanggal Bayar (Jika Lunas)
+                    </label>
+                    <input
+                      type="date"
+                      value={otherPaidDate}
+                      onChange={(e) => setOtherPaidDate(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
@@ -497,7 +806,7 @@ export function StudentPaymentsPage() {
                     type="text"
                     value={otherNotes}
                     onChange={(e) => setOtherNotes(e.target.value)}
-                    placeholder="Catatan tambahan (opsional)..."
+                    placeholder="Uraian / rincian pembayaran..."
                     className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                   />
                   <label className="flex items-center gap-2 text-xs text-slate-700">
@@ -549,10 +858,17 @@ export function StudentPaymentsPage() {
                       </div>
                       <p className="text-xs text-slate-600 mt-0.5">
                         {formatRupiah(row.amount)}
-                        {row.due_date
-                          ? ` • Tempo: ${new Date(row.due_date).toLocaleDateString("id-ID")}`
-                          : ""}
                         {row.notes ? ` • ${row.notes}` : ""}
+                        {row.due_date
+                          ? ` • Tempo: ${new Date(
+                              row.due_date
+                            ).toLocaleDateString("id-ID")}`
+                          : ""}
+                        {row.paid_at
+                          ? ` • Dibayar: ${new Date(
+                              row.paid_at
+                            ).toLocaleDateString("id-ID")}`
+                          : ""}
                       </p>
                     </div>
 
@@ -581,6 +897,202 @@ export function StudentPaymentsPage() {
                   </li>
                 ))}
               </ul>
+            )}
+          </section>
+
+          {/* Metode Pembayaran: Transfer Bank & Kode QRIS */}
+          <section className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-primary font-heading">
+                  Metode Pembayaran (Transfer Bank & QRIS)
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Transfer langsung atau scan/unduh kode QRIS resmi pesantren.
+                </p>
+              </div>
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={() => setShowSettingsForm((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-primary hover:bg-slate-50"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>{showSettingsForm ? "Tutup" : "Atur Rekening & QRIS"}</span>
+                </button>
+              )}
+            </div>
+
+            {showSettingsForm && canManage && (
+              <form
+                onSubmit={handleSavePaymentSettings}
+                className="rounded-xl bg-canvas border border-slate-200 p-3.5 space-y-3"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Nama Bank
+                    </label>
+                    <input
+                      type="text"
+                      value={bankName}
+                      onChange={(e) => setBankName(e.target.value)}
+                      placeholder="Contoh: BSI / BRI / Mandiri"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Nomor Rekening
+                    </label>
+                    <input
+                      type="text"
+                      value={bankNumber}
+                      onChange={(e) => setBankNumber(e.target.value)}
+                      placeholder="7123456789"
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Atas Nama
+                    </label>
+                    <input
+                      type="text"
+                      value={bankHolder}
+                      onChange={(e) => setBankHolder(e.target.value)}
+                      placeholder="Yayasan Pesantren..."
+                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Upload Gambar Kode QRIS (PNG/JPG)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setQrisFile(e.target.files?.[0] ?? null)}
+                    className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-primary/10 file:text-primary"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Catatan / Konfirmasi Pembayaran
+                  </label>
+                  <input
+                    type="text"
+                    value={instructions}
+                    onChange={(e) => setInstructions(e.target.value)}
+                    placeholder="Contoh: Kirim bukti transfer ke WhatsApp Bendahara (0812...)"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingSettings}
+                  className="px-4 py-2 rounded-xl bg-secondary text-white text-xs font-semibold disabled:opacity-60"
+                >
+                  {savingSettings ? "Menyimpan..." : "Simpan Pengaturan"}
+                </button>
+              </form>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {/* Kartu Transfer Bank */}
+              <div className="rounded-xl border border-slate-200 bg-canvas p-4 space-y-2">
+                <div className="flex items-center gap-2 text-primary">
+                  <Building2 className="w-4 h-4 text-secondary" />
+                  <h4 className="text-xs font-bold uppercase tracking-wide">
+                    Transfer Bank
+                  </h4>
+                </div>
+                {paymentSettings?.bank_account_number ? (
+                  <>
+                    <p className="text-xs font-semibold text-slate-700">
+                      {paymentSettings.bank_name || "Bank Transfer"}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 bg-surface border border-slate-200 rounded-xl px-3 py-2">
+                      <span className="text-sm font-mono font-bold text-primary">
+                        {paymentSettings.bank_account_number}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyRekening()}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-secondary"
+                      >
+                        {copiedRek ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Tersalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Salin</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-600">
+                      a.n.{" "}
+                      <strong>
+                        {paymentSettings.bank_account_holder || "-"}
+                      </strong>
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Nomor rekening belum diatur oleh Bendahara / Admin IT.
+                  </p>
+                )}
+              </div>
+
+              {/* Kartu Kode QRIS */}
+              <div className="rounded-xl border border-slate-200 bg-canvas p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-primary">
+                    <QrCode className="w-4 h-4 text-secondary" />
+                    <h4 className="text-xs font-bold uppercase tracking-wide">
+                      Kode QRIS
+                    </h4>
+                  </div>
+                  {qrisSignedUrl && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadQris()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-semibold hover:bg-primary/90"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Unduh QRIS</span>
+                    </button>
+                  )}
+                </div>
+
+                {qrisSignedUrl ? (
+                  <div className="bg-white rounded-xl border border-slate-200 p-3 flex justify-center">
+                    <img
+                      src={qrisSignedUrl}
+                      alt="Kode QRIS Pesantren"
+                      className="max-h-56 object-contain rounded-lg"
+                    />
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Gambar kode QRIS belum diunggah oleh Bendahara / Admin IT.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {paymentSettings?.payment_instructions && (
+              <p className="text-xs text-slate-600 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                {paymentSettings.payment_instructions}
+              </p>
             )}
           </section>
         </>

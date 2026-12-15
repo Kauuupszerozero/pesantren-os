@@ -27,19 +27,19 @@ interface WaliChildPaymentSummary {
   unpaidOtherCount: number;
 }
 
-const SHORT_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "Mei",
-  "Jun",
-  "Jul",
-  "Agu",
-  "Sep",
-  "Okt",
-  "Nov",
-  "Des",
+const ACADEMIC_SLOTS = [
+  { label: "Jul", month: 7, offset: 0 },
+  { label: "Agu", month: 8, offset: 0 },
+  { label: "Sep", month: 9, offset: 0 },
+  { label: "Okt", month: 10, offset: 0 },
+  { label: "Nov", month: 11, offset: 0 },
+  { label: "Des", month: 12, offset: 0 },
+  { label: "Jan", month: 1, offset: 1 },
+  { label: "Feb", month: 2, offset: 1 },
+  { label: "Mar", month: 3, offset: 1 },
+  { label: "Apr", month: 4, offset: 1 },
+  { label: "Mei", month: 5, offset: 1 },
+  { label: "Jun", month: 6, offset: 1 },
 ];
 
 export function DashboardPage() {
@@ -78,7 +78,8 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const currentYear = new Date().getFullYear();
+  const now = new Date();
+  const currentYear = now.getMonth() + 1 >= 7 ? now.getFullYear() : now.getFullYear() - 1;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -98,10 +99,9 @@ export function DashboardPage() {
           const [mRes, oRes] = await Promise.all([
             supabase
               .from("student_monthly_payments")
-              .select("month, is_paid")
+              .select("year, month, is_paid")
               .eq("student_id", child.id)
-              .eq("year", currentYear)
-              .eq("is_paid", true),
+              .in("year", [currentYear, currentYear + 1]).eq("is_paid", true),
             supabase
               .from("student_other_payments")
               .select("id")
@@ -111,7 +111,7 @@ export function DashboardPage() {
 
           setWaliSummary({
             studentName: child.full_name,
-            paidMonths: (mRes.data ?? []).map((r) => r.month),
+            paidMonths: (mRes.data ?? []).filter((r) => (r.year === currentYear && r.month >= 7) || (r.year === currentYear + 1 && r.month <= 6)).map((r) => r.month),
             unpaidOtherCount: (oRes.data ?? []).length,
           });
         } else {
@@ -211,7 +211,7 @@ export function DashboardPage() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs text-slate-500 font-medium">
-                  Pembayaran ({currentYear})
+                  Pembayaran TA {currentYear}/{currentYear + 1}
                 </span>
                 <CreditCard className="w-4 h-4 text-secondary" />
               </div>
@@ -246,7 +246,7 @@ export function DashboardPage() {
             <div className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-primary font-heading">
-                  Ceklis Pembayaran Bulanan ({currentYear})
+                  Ceklis Pembayaran Bulanan (TA {currentYear}/{currentYear + 1})
                 </h2>
                 <Link
                   to="/modul/pembayaran"
@@ -258,8 +258,9 @@ export function DashboardPage() {
               </div>
 
               <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
-                {SHORT_MONTHS.map((label, idx) => {
-                  const isPaid = waliSummary.paidMonths.includes(idx + 1);
+                {ACADEMIC_SLOTS.map((slot) => {
+                  const isPaid = waliSummary.paidMonths.includes(slot.month);
+                  const label = slot.label;
                   return (
                     <div
                       key={label}
