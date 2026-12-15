@@ -110,7 +110,7 @@ export function AttendanceMatrixSection({
   const [editingHabitName, setEditingHabitName] = useState("");
   const [savingCellKey, setSavingCellKey] = useState<string | null>(null);
 
-  // Panel ubah status saat mengetuk kotak yang sudah terisi (atau mode pilih status)
+  // Panel ubah status saat mengetuk kotak yang sudah terisi
   const [selectedCell, setSelectedCell] = useState<{
     habitName: string;
     dateStr: string;
@@ -121,7 +121,6 @@ export function AttendanceMatrixSection({
   const [editNotes, setEditNotes] = useState<string>("");
   const [savingEdit, setSavingEdit] = useState(false);
 
-  // Sinkronkan ke localStorage setiap kali daftar kegiatan diubah
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(habits));
@@ -130,7 +129,6 @@ export function AttendanceMatrixSection({
     }
   }, [habits]);
 
-  // Daftar hari dalam bulan yang dipilih
   const monthMeta = useMemo(() => {
     const [yStr, mStr] = attMonth.split("-");
     const year = Number(yStr) || new Date().getFullYear();
@@ -149,7 +147,7 @@ export function AttendanceMatrixSection({
         isFriday: dow === 5,
         isSunday: dow === 0,
         dateStr: `${year}-${mm}-${dd}`,
-        weekIndex: Math.floor(idx / 7), // 0..4 (Minggu 1..5)
+        weekIndex: Math.floor(idx / 7),
       };
     });
 
@@ -170,12 +168,29 @@ export function AttendanceMatrixSection({
     return { days, weeks, todayStr, monthLabel };
   }, [attMonth]);
 
-  // Gabungkan daftar kegiatan kustom dengan riwayat yang sudah ada di bulan ini (jika belum ada di daftar)
-  const displayedHabits = useMemo(() => {
-    return habits;
-  }, [habits]);
+  const displayedHabits = habits;
 
-  // Opsi bulan (6 bulan lalu s/d 6 bulan ke depan)
+  // Hitung ringkasan total Hadir, Izin, Sakit, Alpha seluruh kegiatan yang tampil
+  const monthlyTotals = useMemo(() => {
+    const seen = new Map<string, string>();
+    attendance.forEach((a) => {
+      if (displayedHabits.includes(a.activity_type)) {
+        seen.set(`${a.activity_type}__${a.attendance_date}`, a.status);
+      }
+    });
+    let hadir = 0;
+    let izin = 0;
+    let sakit = 0;
+    let alpha = 0;
+    seen.forEach((st) => {
+      if (st === "hadir") hadir += 1;
+      else if (st === "izin") izin += 1;
+      else if (st === "sakit") sakit += 1;
+      else if (st === "alpha") alpha += 1;
+    });
+    return { hadir, izin, sakit, alpha };
+  }, [attendance, displayedHabits]);
+
   const monthOptions = useMemo(() => {
     const opts: { value: string; label: string }[] = [];
     const now = new Date();
@@ -197,7 +212,6 @@ export function AttendanceMatrixSection({
     if (!canEdit || !supabase || !user || !attStudentId) return;
     onError(null);
 
-    // Jika sudah terisi (tercentang / izin / sakit / alpha), buka panel ubah status
     if (existing) {
       setSelectedCell({
         habitName,
@@ -210,7 +224,6 @@ export function AttendanceMatrixSection({
       return;
     }
 
-    // Jika masih kosong, ketuk 1x langsung tandai Hadir
     const key = `${habitName}__${dateStr}`;
     setSavingCellKey(key);
     try {
@@ -238,15 +251,19 @@ export function AttendanceMatrixSection({
 
     try {
       if (newStatus === "hapus") {
-        // Hapus semua entri untuk santri + kegiatan + tanggal ini agar bersih dari duplikat
-        const { error: delErr } = await supabase
+        const { data: deletedRows, error: delErr } = await supabase
           .from("attendance")
           .delete()
           .eq("student_id", attStudentId)
           .eq("activity_type", selectedCell.habitName)
-          .eq("attendance_date", selectedCell.dateStr);
+          .eq("attendance_date", selectedCell.dateStr)
+          .select("id");
         if (delErr) {
           onError(`Gagal menghapus absensi: ${delErr.message}`);
+          return;
+        }
+        if (!deletedRows || deletedRows.length === 0) {
+          onError("Data absensi tidak terhapus. Pastikan SQL policy DELETE pada tabel attendance sudah dijalankan.");
           return;
         }
       } else if (selectedCell.existing) {
@@ -394,7 +411,43 @@ export function AttendanceMatrixSection({
         </select>
       </div>
 
-      {/* Panel Kustomisasi Tabel (Aktif saat tombol Kustomisasi Tabel ditekan) */}
+      {/* Ringkasan Total Absensi Bulanan (Hadir, Izin, Sakit, Alpha) */}
+      <div className="grid grid-cols-4 gap-2">
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+            Hadir
+          </p>
+          <p className="text-base font-bold text-emerald-800 mt-0.5">
+            {monthlyTotals.hadir}
+          </p>
+        </div>
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-amber-700">
+            Izin
+          </p>
+          <p className="text-base font-bold text-amber-800 mt-0.5">
+            {monthlyTotals.izin}
+          </p>
+        </div>
+        <div className="rounded-xl border border-orange-200 bg-orange-50/70 px-2.5 py-2 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-orange-700">
+            Sakit
+          </p>
+          <p className="text-base font-bold text-orange-800 mt-0.5">
+            {monthlyTotals.sakit}
+          </p>
+        </div>
+        <div className="rounded-xl border border-red-200 bg-red-50/70 px-2.5 py-2 text-center">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-red-700">
+            Alpha
+          </p>
+          <p className="text-base font-bold text-red-800 mt-0.5">
+            {monthlyTotals.alpha}
+          </p>
+        </div>
+      </div>
+
+      {/* Panel Kustomisasi Tabel */}
       {customizeMode && canEdit && (
         <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -439,7 +492,7 @@ export function AttendanceMatrixSection({
             {[
               { code: "hadir", label: "Hadir", cls: "bg-emerald-600 text-white border-emerald-600" },
               { code: "izin", label: "Izin", cls: "bg-amber-500 text-white border-amber-500" },
-              { code: "sakit", label: "Sakit", cls: "bg-amber-600 text-white border-amber-600" },
+              { code: "sakit", label: "Sakit", cls: "bg-orange-500 text-white border-orange-500" },
               { code: "alpha", label: "Alpha", cls: "bg-red-600 text-white border-red-600" },
             ].map((opt) => (
               <button
@@ -488,17 +541,20 @@ export function AttendanceMatrixSection({
         </div>
       )}
 
-      {/* Tabel Matriks Bulanan dengan Header Selaras Tema */}
+      {/* Tabel Matriks Bulanan */}
       <div className="overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full border-collapse text-xs">
           <thead>
-            {/* Baris 1: Label Kegiatan, Total, dan Minggu 1-5 */}
+            {/* Baris 1: Kegiatan Harian, Total Absensi (4 kolom), Minggu 1-5 */}
             <tr>
-              <th className="sticky left-0 z-20 bg-primary text-white text-left px-3 py-2.5 font-semibold border-b border-r border-white/15 min-w-[175px]">
+              <th className="sticky left-0 z-20 bg-primary text-white text-left px-3 py-2.5 font-semibold border-b border-r border-white/15 min-w-[170px]">
                 Kegiatan Harian
               </th>
-              <th className="bg-primary text-white text-center px-2.5 py-2.5 font-semibold border-b border-r border-white/15 min-w-[54px]">
-                Total
+              <th
+                colSpan={4}
+                className="bg-primary text-white text-center px-2 py-2.5 font-semibold border-b border-r border-white/15"
+              >
+                Total Absensi
               </th>
               {monthMeta.weeks.map((w) => (
                 <th
@@ -513,13 +569,34 @@ export function AttendanceMatrixSection({
               ))}
             </tr>
 
-            {/* Baris 2: Jumlah Kegiatan, Hadir, dan Tanggal 1..31 */}
+            {/* Baris 2: Jumlah Kegiatan, Sub-kolom H/I/S/A, dan Tanggal 1..31 */}
             <tr>
               <th className="sticky left-0 z-20 bg-[#1B3757] text-slate-100 text-left px-3 py-1.5 text-[11px] font-medium border-b border-r border-white/15">
                 Jumlah Kegiatan: {displayedHabits.length}
               </th>
-              <th className="bg-[#1B3757] text-accent text-center px-2 py-1.5 text-[11px] font-semibold border-b border-r border-white/15">
-                Hadir
+              <th
+                title="Hadir"
+                className="bg-[#1B3757] text-emerald-300 text-center px-1.5 py-1.5 text-[11px] font-bold border-b border-r border-white/15 min-w-[28px]"
+              >
+                H
+              </th>
+              <th
+                title="Izin"
+                className="bg-[#1B3757] text-amber-300 text-center px-1.5 py-1.5 text-[11px] font-bold border-b border-r border-white/15 min-w-[28px]"
+              >
+                I
+              </th>
+              <th
+                title="Sakit"
+                className="bg-[#1B3757] text-orange-300 text-center px-1.5 py-1.5 text-[11px] font-bold border-b border-r border-white/15 min-w-[28px]"
+              >
+                S
+              </th>
+              <th
+                title="Alpha"
+                className="bg-[#1B3757] text-red-300 text-center px-1.5 py-1.5 text-[11px] font-bold border-b border-r border-white/15 min-w-[28px]"
+              >
+                A
               </th>
               {monthMeta.days.map((d) => {
                 const isToday = d.dateStr === monthMeta.todayStr;
@@ -538,13 +615,22 @@ export function AttendanceMatrixSection({
               })}
             </tr>
 
-            {/* Baris 3: Bulan & Nama Hari */}
+            {/* Baris 3: Bulan, Sub-keterangan Total, dan Nama Hari */}
             <tr>
               <th className="sticky left-0 z-20 bg-[#244970] text-slate-200 text-left px-3 py-1.5 text-[11px] font-medium border-b border-r border-white/15">
                 Bulan {attMonth}
               </th>
-              <th className="bg-[#244970] text-slate-200 text-center px-2 py-1.5 text-[11px] border-b border-r border-white/15">
-                —
+              <th className="bg-[#244970] text-slate-200 text-center px-1 py-1 text-[10px] border-b border-r border-white/10">
+                Hdr
+              </th>
+              <th className="bg-[#244970] text-slate-200 text-center px-1 py-1 text-[10px] border-b border-r border-white/10">
+                Izn
+              </th>
+              <th className="bg-[#244970] text-slate-200 text-center px-1 py-1 text-[10px] border-b border-r border-white/10">
+                Skt
+              </th>
+              <th className="bg-[#244970] text-slate-200 text-center px-1 py-1 text-[10px] border-b border-r border-white/15">
+                Alp
               </th>
               {monthMeta.days.map((d) => (
                 <th
@@ -565,12 +651,23 @@ export function AttendanceMatrixSection({
 
           <tbody>
             {displayedHabits.map((habitName, rowIdx) => {
-              // Hitung jumlah tanggal unik berstatus hadir agar akurat
-              const hadirDates = new Set(
-                attendance
-                  .filter((a) => a.activity_type === habitName && a.status === "hadir")
-                  .map((a) => a.attendance_date)
-              );
+              const statusByDate = new Map<string, string>();
+              attendance
+                .filter((a) => a.activity_type === habitName)
+                .forEach((a) => {
+                  statusByDate.set(a.attendance_date, a.status);
+                });
+
+              let countH = 0;
+              let countI = 0;
+              let countS = 0;
+              let countA = 0;
+              statusByDate.forEach((st) => {
+                if (st === "hadir") countH += 1;
+                else if (st === "izin") countI += 1;
+                else if (st === "sakit") countS += 1;
+                else if (st === "alpha") countA += 1;
+              });
 
               return (
                 <tr
@@ -646,9 +743,18 @@ export function AttendanceMatrixSection({
                     )}
                   </td>
 
-                  {/* Kolom Total Hadir */}
-                  <td className="text-center px-2 py-2 font-bold text-secondary border-b border-r border-slate-200 bg-slate-50/40">
-                    {hadirDates.size}
+                  {/* 4 Kolom Total per Kegiatan: H, I, S, A */}
+                  <td className="text-center px-1.5 py-2 font-bold text-emerald-700 border-b border-r border-slate-200 bg-emerald-50/30">
+                    {countH}
+                  </td>
+                  <td className="text-center px-1.5 py-2 font-bold text-amber-600 border-b border-r border-slate-200 bg-amber-50/30">
+                    {countI}
+                  </td>
+                  <td className="text-center px-1.5 py-2 font-bold text-orange-600 border-b border-r border-slate-200 bg-orange-50/30">
+                    {countS}
+                  </td>
+                  <td className="text-center px-1.5 py-2 font-bold text-red-600 border-b border-r border-slate-200 bg-red-50/30">
+                    {countA}
                   </td>
 
                   {/* Sel Tanggal 1..31 */}
@@ -689,8 +795,10 @@ export function AttendanceMatrixSection({
                               ? "border-slate-300 bg-slate-100"
                               : record?.status === "hadir"
                               ? "bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700"
-                              : record?.status === "izin" || record?.status === "sakit"
+                              : record?.status === "izin"
                               ? "bg-amber-400 border-amber-500 text-white font-bold text-[10px] hover:bg-amber-500"
+                              : record?.status === "sakit"
+                              ? "bg-orange-500 border-orange-600 text-white font-bold text-[10px] hover:bg-orange-600"
                               : record?.status === "alpha"
                               ? "bg-red-500 border-red-600 text-white hover:bg-red-600"
                               : "bg-white border-slate-300 hover:border-primary/60"
@@ -724,19 +832,25 @@ export function AttendanceMatrixSection({
           <span className="w-4 h-4 rounded bg-emerald-600 text-white inline-flex items-center justify-center">
             <Check className="w-3 h-3 stroke-[2.5]" />
           </span>
-          Hadir
+          Hadir (H)
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-4 h-4 rounded bg-amber-400 text-white font-bold text-[9px] inline-flex items-center justify-center">
-            I/S
+          <span className="w-4 h-4 rounded bg-amber-400 text-white font-bold text-[10px] inline-flex items-center justify-center">
+            I
           </span>
-          Izin / Sakit
+          Izin (I)
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-4 h-4 rounded bg-orange-500 text-white font-bold text-[10px] inline-flex items-center justify-center">
+            S
+          </span>
+          Sakit (S)
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-4 h-4 rounded bg-red-500 text-white inline-flex items-center justify-center">
             <X className="w-3 h-3 stroke-[2.5]" />
           </span>
-          Alpha
+          Alpha (A)
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-4 h-4 rounded border border-slate-300 bg-white inline-block" />
