@@ -4,31 +4,81 @@ import {
   Activity,
   ArrowRight,
   Bell,
+  CheckCircle2,
   CheckSquare,
+  Clock,
+  CreditCard,
+  GraduationCap,
   Loader2,
   RefreshCw,
   Users,
   Wallet,
 } from "lucide-react";
+import { supabase } from "../../lib/supabase";
 import { useAuth } from "../users/AuthContext";
 import {
   fetchDashboardSummary,
   type DashboardSummary,
 } from "./dashboardService";
 
+interface WaliChildPaymentSummary {
+  studentName: string | null;
+  paidMonths: number[];
+  unpaidOtherCount: number;
+}
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+];
+
 export function DashboardPage() {
   const { profile, user, roles, hasRole } = useAuth();
   const displayName = profile?.fullName || user?.email || "Pengguna";
-  const canViewAdminMetrics = hasRole(["pimpinan_pondok", "admin_sekretariat"]);
+
+  const isWaliOnly =
+    hasRole("wali_santri") &&
+    !hasRole([
+      "pimpinan_pondok",
+      "admin_it",
+      "admin_sekretariat",
+      "bendahara",
+      "kepala_bagian",
+      "ustaz_pengurus",
+    ]);
+
+  const canViewAdminMetrics = hasRole([
+    "pimpinan_pondok",
+    "admin_it",
+    "admin_sekretariat",
+  ]);
   const canViewFinance = hasRole([
     "pimpinan_pondok",
+    "admin_it",
     "bendahara",
     "admin_sekretariat",
   ]);
 
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [waliSummary, setWaliSummary] = useState<WaliChildPaymentSummary>({
+    studentName: null,
+    paidMonths: [],
+    unpaidOtherCount: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const currentYear = new Date().getFullYear();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -36,12 +86,50 @@ export function DashboardPage() {
     try {
       const data = await fetchDashboardSummary(canViewAdminMetrics);
       setSummary(data);
+
+      if (isWaliOnly && supabase) {
+        const { data: stdData } = await supabase
+          .from("students")
+          .select("id, full_name")
+          .limit(1);
+
+        const child = stdData?.[0];
+        if (child) {
+          const [mRes, oRes] = await Promise.all([
+            supabase
+              .from("student_monthly_payments")
+              .select("month, is_paid")
+              .eq("student_id", child.id)
+              .eq("year", currentYear)
+              .eq("is_paid", true),
+            supabase
+              .from("student_other_payments")
+              .select("id")
+              .eq("student_id", child.id)
+              .eq("is_paid", false),
+          ]);
+
+          setWaliSummary({
+            studentName: child.full_name,
+            paidMonths: (mRes.data ?? []).map((r) => r.month),
+            unpaidOtherCount: (oRes.data ?? []).length,
+          });
+        } else {
+          setWaliSummary({
+            studentName: null,
+            paidMonths: [],
+            unpaidOtherCount: 0,
+          });
+        }
+      }
     } catch {
-      setError("Gagal memuat ringkasan dashboard. Periksa koneksi atau migrasi SQL.");
+      setError(
+        "Gagal memuat ringkasan dashboard. Periksa koneksi atau migrasi SQL."
+      );
     } finally {
       setLoading(false);
     }
-  }, [canViewAdminMetrics]);
+  }, [canViewAdminMetrics, currentYear, isWaliOnly]);
 
   useEffect(() => {
     void loadData();
@@ -95,6 +183,141 @@ export function DashboardPage() {
           <Loader2 className="w-6 h-6 animate-spin text-secondary" />
           <p className="text-xs text-slate-500">Memuat data dashboard...</p>
         </div>
+      ) : isWaliOnly ? (
+        <>
+          {/* Ringkasan Khusus Akun Orang Tua (Tanpa Tugas & Pengguna Aktif) */}
+          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Link
+              to="/modul/santri"
+              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500 font-medium">
+                  Data Santri / Anak
+                </span>
+                <GraduationCap className="w-4 h-4 text-primary" />
+              </div>
+              <p className="text-base font-bold text-primary font-heading mt-2 truncate">
+                {waliSummary.studentName ?? "Belum Tertaut"}
+              </p>
+              <p className="text-[11px] text-secondary font-medium mt-1">
+                Lihat profil & asrama
+              </p>
+            </Link>
+
+            <Link
+              to="/modul/pembayaran"
+              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500 font-medium">
+                  Pembayaran ({currentYear})
+                </span>
+                <CreditCard className="w-4 h-4 text-secondary" />
+              </div>
+              <p className="text-2xl font-bold text-primary font-heading mt-2">
+                {waliSummary.paidMonths.length}/12
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                {waliSummary.unpaidOtherCount > 0
+                  ? `${waliSummary.unpaidOtherCount} tagihan lain belum lunas`
+                  : "Bulan lunas tercatat"}
+              </p>
+            </Link>
+
+            <Link
+              to="/notifikasi"
+              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-500 font-medium">
+                  Notifikasi
+                </span>
+                <Bell className="w-4 h-4 text-accent-dark" />
+              </div>
+              <p className="text-2xl font-bold text-primary font-heading mt-2">
+                {summary?.unreadNotificationsCount ?? 0}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">Belum dibaca</p>
+            </Link>
+          </section>
+
+          <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-primary font-heading">
+                  Ceklis Pembayaran Bulanan ({currentYear})
+                </h2>
+                <Link
+                  to="/modul/pembayaran"
+                  className="text-xs font-semibold text-secondary inline-flex items-center gap-1"
+                >
+                  <span>Detail</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+                {SHORT_MONTHS.map((label, idx) => {
+                  const isPaid = waliSummary.paidMonths.includes(idx + 1);
+                  return (
+                    <div
+                      key={label}
+                      className={`rounded-xl border px-2 py-2 text-center ${
+                        isPaid
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : "bg-canvas border-slate-200 text-slate-500"
+                      }`}
+                    >
+                      <span className="text-[11px] font-bold block">
+                        {label}
+                      </span>
+                      {isPaid ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 mx-auto mt-1" />
+                      ) : (
+                        <Clock className="w-3.5 h-3.5 text-slate-400 mx-auto mt-1" />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-primary font-heading">
+                  Notifikasi Terbaru
+                </h2>
+                <Link
+                  to="/notifikasi"
+                  className="text-xs font-semibold text-secondary inline-flex items-center gap-1"
+                >
+                  <span>Semua</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+
+              {summary && summary.recentNotifications.length > 0 ? (
+                <ul className="divide-y divide-slate-100">
+                  {summary.recentNotifications.map((item) => (
+                    <li key={item.id} className="py-2.5 space-y-0.5">
+                      <p className="text-xs font-semibold text-primary">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-slate-600 line-clamp-2">
+                        {item.message}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-500 py-3">
+                  Tidak ada notifikasi baru yang belum dibaca.
+                </p>
+              )}
+            </div>
+          </section>
+        </>
       ) : (
         <>
           <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -161,7 +384,7 @@ export function DashboardPage() {
                 <Wallet className="w-4 h-4 text-secondary" />
               </div>
               <p className="text-sm font-bold text-primary font-heading mt-3">
-                {canViewFinance ? "Modul M04 Siap Dibangun" : "Lihat Modul"}
+                {canViewFinance ? "Modul M04 Keuangan" : "Lihat Modul"}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
                 {canViewFinance ? "Akses bendahara/pimpinan" : "Akses operasional"}

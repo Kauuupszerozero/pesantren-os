@@ -175,4 +175,19 @@ export const PESANTREN_MODULES: ModuleItem[] = [
       "kepala_bagian",
     ],
   },
+  {
+    id: "student_payments",
+    code: "M11",
+    title: "Pembayaran Santri",
+    description: "Ceklis SPP bulanan dan status lunas/belum lunas tagihan santri.",
+    path: "/modul/pembayaran",
+    status: "mvp",
+    allowedRoles: [
+      "pimpinan_pondok",
+      "admin_it",
+      "admin_sekretariat",
+      "bendahara",
+      "wali_santri",
+    ],
+  },
 ];

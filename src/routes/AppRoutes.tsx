@@ -11,6 +11,7 @@ import { NotificationsPage } from "../modules/dashboard/NotificationsPage";
 import { AdministrationPage } from "../modules/administration/AdministrationPage";
 import { ProgramsPage } from "../modules/programs/ProgramsPage";
 import { FinancePage } from "../modules/finance/FinancePage";
+import { StudentPaymentsPage } from "../modules/finance/StudentPaymentsPage";
 import { ReportsPage } from "../modules/reports/ReportsPage";
 import { AnnouncementsPage } from "../modules/announcements/AnnouncementsPage";
 import { StudentsPage } from "../modules/students/StudentsPage";
@@ -239,6 +240,22 @@ export function AppRoutes() {
             }
           />
           <Route path="/modul/santri" element={<StudentsPage />} />
+          <Route
+            path="/modul/pembayaran"
+            element={
+              <ProtectedRoute
+                allowedRoles={[
+                  "pimpinan_pondok",
+                  "admin_it",
+                  "admin_sekretariat",
+                  "bendahara",
+                  "wali_santri",
+                ]}
+              >
+                <StudentPaymentsPage />
+              </ProtectedRoute>
+            }
+          />
 
           <Route
             path="/modul/inventaris"
