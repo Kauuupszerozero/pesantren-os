@@ -8,6 +8,7 @@ import {
   Copy,
   CreditCard,
   Download,
+  ListChecks,
   Loader2,
   Plus,
   QrCode,
@@ -46,12 +47,19 @@ interface OtherPaymentRow {
   notes: string | null;
 }
 
+interface BreakdownItem {
+  id: string;
+  label: string;
+  amount: number;
+}
+
 interface PaymentSettings {
   bank_name: string;
   bank_account_number: string;
   bank_account_holder: string;
   qris_image_path: string | null;
   payment_instructions: string | null;
+  monthly_breakdown: BreakdownItem[] | null;
 }
 
 interface AcademicMonthSlot {
@@ -119,6 +127,12 @@ export function StudentPaymentsPage() {
     new Date().toISOString().slice(0, 10)
   );
 
+  // Daftar Rincian Komponen Pembayaran Bulanan
+  const [breakdownItems, setBreakdownItems] = useState<BreakdownItem[]>([]);
+  const [newBreakdownLabel, setNewBreakdownLabel] = useState("");
+  const [newBreakdownAmount, setNewBreakdownAmount] = useState("");
+  const [savingBreakdown, setSavingBreakdown] = useState(false);
+
   // Form pembayaran lainnya
   const [showOtherForm, setShowOtherForm] = useState(false);
   const [otherTitle, setOtherTitle] = useState("");
@@ -150,7 +164,7 @@ export function StudentPaymentsPage() {
     const { data } = await supabase
       .from("payment_settings")
       .select(
-        "bank_name, bank_account_number, bank_account_holder, qris_image_path, payment_instructions"
+        "bank_name, bank_account_number, bank_account_holder, qris_image_path, payment_instructions, monthly_breakdown"
       )
       .eq("id", 1)
       .maybeSingle();
@@ -162,6 +176,12 @@ export function StudentPaymentsPage() {
       setBankNumber(s.bank_account_number || "");
       setBankHolder(s.bank_account_holder || "");
       setInstructions(s.payment_instructions || "");
+      const list = Array.isArray(s.monthly_breakdown) ? s.monthly_breakdown : [];
+      setBreakdownItems(list);
+      if (list.length > 0) {
+        const total = list.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+        setDefaultMonthlyAmount(String(total));
+      }
 
       if (s.qris_image_path) {
         const { data: signed } = await supabase.storage
@@ -283,6 +303,55 @@ export function StudentPaymentsPage() {
     await loadPayments();
   };
 
+  const saveBreakdownToDb = async (nextItems: BreakdownItem[]) => {
+    if (!supabase || !user || !canManage) return;
+    setSavingBreakdown(true);
+    setError(null);
+
+    const { error: saveErr } = await supabase.from("payment_settings").upsert({
+      id: 1,
+      bank_name: paymentSettings?.bank_name ?? "",
+      bank_account_number: paymentSettings?.bank_account_number ?? "",
+      bank_account_holder: paymentSettings?.bank_account_holder ?? "",
+      qris_image_path: paymentSettings?.qris_image_path ?? null,
+      payment_instructions: paymentSettings?.payment_instructions ?? null,
+      monthly_breakdown: nextItems,
+      updated_by: user.id,
+    });
+
+    if (saveErr) {
+      setError(`Gagal menyimpan rincian bulanan: ${saveErr.message}`);
+      setSavingBreakdown(false);
+      return;
+    }
+
+    setBreakdownItems(nextItems);
+    const total = nextItems.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+    if (total > 0) {
+      setDefaultMonthlyAmount(String(total));
+    }
+    setSavingBreakdown(false);
+  };
+
+  const handleAddBreakdownItem = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!newBreakdownLabel.trim()) return;
+    const item: BreakdownItem = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      label: newBreakdownLabel.trim(),
+      amount: Number(newBreakdownAmount) || 0,
+    };
+    const next = [...breakdownItems, item];
+    setNewBreakdownLabel("");
+    setNewBreakdownAmount("");
+    await saveBreakdownToDb(next);
+  };
+
+  const handleDeleteBreakdownItem = async (id: string) => {
+    const next = breakdownItems.filter((item) => item.id !== id);
+    await saveBreakdownToDb(next);
+  };
+
   const handleAddOtherPayment = async (e: FormEvent) => {
     e.preventDefault();
     if (!supabase || !user || !selectedStudentId || !otherTitle.trim()) return;
@@ -383,6 +452,7 @@ export function StudentPaymentsPage() {
       bank_account_holder: bankHolder.trim(),
       qris_image_path: qrisPath,
       payment_instructions: instructions.trim() || null,
+      monthly_breakdown: breakdownItems,
       updated_by: user.id,
     });
 
@@ -431,6 +501,10 @@ export function StudentPaymentsPage() {
   const activeStudent = students.find((s) => s.id === selectedStudentId);
   const paidMonthsCount = monthlyRows.filter((r) => r.is_paid).length;
   const unpaidOtherCount = otherRows.filter((r) => !r.is_paid).length;
+  const breakdownTotal = breakdownItems.reduce(
+    (sum, item) => sum + (Number(item.amount) || 0),
+    0
+  );
 
   return (
     <div className="space-y-4">
@@ -441,8 +515,8 @@ export function StudentPaymentsPage() {
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {canManage
-              ? "Kelola ceklis SPP (Juli–Juni), uraian, tanggal bayar, dan rekening/QRIS."
-              : "Pantau status lunas/belum lunas, rincian pembayaran, dan kanal transfer/QRIS."}
+              ? "Kelola ceklis SPP (Juli–Juni), rincian komponen, tanggal bayar, dan rekening/QRIS."
+              : "Pantau status lunas/belum lunas, tanggal bayar, rincian biaya, dan kanal transfer/QRIS."}
           </p>
         </div>
 
@@ -539,7 +613,7 @@ export function StudentPaymentsPage() {
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                    Tanggal Pembayaran
+                    Tanggal Lunas Bayar
                   </label>
                   <input
                     type="date"
@@ -608,7 +682,7 @@ export function StudentPaymentsPage() {
             </div>
           )}
 
-          {/* Ceklis Pembayaran Bulanan (Juli - Juni) */}
+          {/* Ceklis Pembayaran Bulanan (Juli - Juni) dengan Tanggal Lunas & Nominal */}
           <section className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
             <div>
               <h3 className="text-sm font-bold text-primary font-heading">
@@ -617,17 +691,24 @@ export function StudentPaymentsPage() {
               <p className="text-[11px] text-slate-500">
                 {canManage
                   ? "Urutan Semester Ganjil (Jul–Des) dan Genap (Jan–Jun). Ketuk bulan untuk menandai Lunas / Belum Lunas."
-                  : "Semester Ganjil (Jul–Des) & Semester Genap (Jan–Jun)."}
+                  : "Semester Ganjil (Jul–Des) & Semester Genap (Jan–Jun) beserta tanggal lunas dan nominalnya."}
               </p>
             </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2.5">
               {ACADEMIC_MONTHS.map((slot) => {
                 const targetYear = startYear + slot.yearOffset;
                 const row = monthlyRows.find(
                   (r) => r.year === targetYear && r.month === slot.month
                 );
                 const isPaid = Boolean(row?.is_paid);
+                const paidDateText = row?.paid_at
+                  ? new Date(row.paid_at).toLocaleDateString("id-ID", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                    })
+                  : null;
                 return (
                   <button
                     key={`${targetYear}-${slot.month}`}
@@ -657,18 +738,113 @@ export function StudentPaymentsPage() {
                     >
                       {isPaid ? "Lunas" : "Belum Lunas"}
                     </p>
-                    <p className="text-[9px] text-slate-400 mt-0.5">
-                      {slot.semester}
+                    {row && row.amount > 0 && (
+                      <p className="text-[10px] font-semibold text-primary mt-0.5 truncate">
+                        {formatRupiah(row.amount)}
+                      </p>
+                    )}
+                    <p className="text-[9px] text-slate-500 mt-0.5 truncate">
+                      {isPaid && paidDateText
+                        ? `Tgl: ${paidDateText}`
+                        : slot.semester}
                     </p>
                   </button>
                 );
               })}
             </div>
+          </section>
 
-            {/* List Uraian Pembayaran Bulanan */}
-            <div className="pt-2 border-t border-slate-100 space-y-2">
+          {/* List Daftar Rincian Komponen Pembayaran Bulanan */}
+          <section className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ListChecks className="w-4 h-4 text-secondary" />
+                <div>
+                  <h3 className="text-sm font-bold text-primary font-heading">
+                    Daftar Rincian Pembayaran Bulanan
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Keterangan komponen biaya bulanan agar orang tua mengetahui peruntukan dan nominalnya.
+                  </p>
+                </div>
+              </div>
+              {breakdownTotal > 0 && (
+                <span className="text-xs font-bold text-primary bg-primary/5 px-3 py-1.5 rounded-xl shrink-0">
+                  Total: {formatRupiah(breakdownTotal)}
+                </span>
+              )}
+            </div>
+
+            {canManage && (
+              <form
+                onSubmit={handleAddBreakdownItem}
+                className="flex flex-col sm:flex-row gap-2"
+              >
+                <input
+                  type="text"
+                  required
+                  value={newBreakdownLabel}
+                  onChange={(e) => setNewBreakdownLabel(e.target.value)}
+                  placeholder="Nama komponen (mis: SPP Pendidikan / Uang Makan)"
+                  className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+                <input
+                  type="number"
+                  required
+                  min="0"
+                  value={newBreakdownAmount}
+                  onChange={(e) => setNewBreakdownAmount(e.target.value)}
+                  placeholder="Nominal (Rp)"
+                  className="sm:w-40 rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={savingBreakdown}
+                  className="px-3.5 py-2 rounded-xl bg-secondary text-white text-xs font-semibold disabled:opacity-60"
+                >
+                  {savingBreakdown ? "Menyimpan..." : "+ Tambah Rincian"}
+                </button>
+              </form>
+            )}
+
+            {breakdownItems.length === 0 ? (
+              <p className="text-xs text-slate-400 py-2">
+                Belum ada daftar rincian komponen bulanan yang ditambahkan.
+              </p>
+            ) : (
+              <ul className="divide-y divide-slate-100 text-xs">
+                {breakdownItems.map((item, idx) => (
+                  <li
+                    key={item.id}
+                    className="py-2.5 flex items-center justify-between gap-2"
+                  >
+                    <span className="text-slate-700 font-medium">
+                      {idx + 1}. {item.label}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <span className="font-bold text-primary">
+                        {formatRupiah(item.amount)}
+                      </span>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteBreakdownItem(item.id)}
+                          className="text-slate-400 hover:text-red-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* Tabel Rincian Status Per Bulan (Jul - Jun) */}
+            <div className="pt-3 border-t border-slate-100 space-y-2">
               <h4 className="text-xs font-bold text-primary">
-                Rincian & Uraian Pembayaran Bulanan
+                Riwayat & Status Pembayaran Per Bulan (TA {startYear}/
+                {startYear + 1})
               </h4>
               <div className="divide-y divide-slate-100 text-xs">
                 {ACADEMIC_MONTHS.map((slot) => {
@@ -677,6 +853,8 @@ export function StudentPaymentsPage() {
                     (r) => r.year === targetYear && r.month === slot.month
                   );
                   const isPaid = Boolean(row?.is_paid);
+                  const displayAmount =
+                    row && row.amount > 0 ? row.amount : breakdownTotal;
                   return (
                     <div
                       key={`detail-${targetYear}-${slot.month}`}
@@ -691,17 +869,21 @@ export function StudentPaymentsPage() {
                         </p>
                         <p className="text-[11px] text-slate-500">
                           {row?.notes || "SPP Bulanan"}
-                          {row?.paid_at
-                            ? ` • Dibayar: ${new Date(
+                          {isPaid && row?.paid_at
+                            ? ` • Lunas tgl ${new Date(
                                 row.paid_at
-                              ).toLocaleDateString("id-ID")}`
+                              ).toLocaleDateString("id-ID", {
+                                day: "2-digit",
+                                month: "long",
+                                year: "numeric",
+                              })}`
                             : ""}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        {row && row.amount > 0 && (
+                        {displayAmount > 0 && (
                           <span className="font-semibold text-slate-700">
-                            {formatRupiah(row.amount)}
+                            {formatRupiah(displayAmount)}
                           </span>
                         )}
                         <span
@@ -865,7 +1047,7 @@ export function StudentPaymentsPage() {
                             ).toLocaleDateString("id-ID")}`
                           : ""}
                         {row.paid_at
-                          ? ` • Dibayar: ${new Date(
+                          ? ` • Lunas tgl ${new Date(
                               row.paid_at
                             ).toLocaleDateString("id-ID")}`
                           : ""}
