@@ -834,52 +834,94 @@ export function EducationPage() {
                   Belum ada catatan kehadiran untuk kategori ini.
                 </p>
               ) : (
-                <ul className="divide-y divide-slate-100 text-xs">
-                  {filteredAttendance.map((a) => (
-                    <li
-                      key={a.id}
-                      className="py-2.5 flex flex-wrap items-center justify-between gap-2"
-                    >
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/5 text-primary">
-                            {a.activity_type || "KBM"}
+                <div className="space-y-3">
+                  {/* Ringkasan Statistik Kehadiran */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        { key: "hadir", label: "Hadir", cls: "bg-emerald-50 border-emerald-200 text-emerald-800" },
+                        { key: "izin", label: "Izin", cls: "bg-blue-50 border-blue-200 text-blue-800" },
+                        { key: "sakit", label: "Sakit", cls: "bg-amber-50 border-amber-200 text-amber-800" },
+                        { key: "alpha", label: "Alpha", cls: "bg-red-50 border-red-200 text-red-800" },
+                      ] as const
+                    ).map((st) => {
+                      const count = filteredAttendance.filter(
+                        (a) => a.status === st.key
+                      ).length;
+                      return (
+                        <div
+                          key={st.key}
+                          className={`rounded-xl border px-3 py-2 ${st.cls}`}
+                        >
+                          <span className="text-[10px] font-semibold uppercase block">
+                            {st.label}
                           </span>
-                          <strong className="text-primary">
-                            {a.students?.full_name ?? "-"}
-                          </strong>
-                          {a.classes?.name && (
-                            <span className="text-slate-500">
-                              ({a.classes.name})
-                            </span>
-                          )}
+                          <span className="text-base font-bold font-heading">
+                            {count}
+                          </span>
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-0.5">
-                          {new Date(a.attendance_date).toLocaleDateString(
-                            "id-ID",
-                            {
-                              day: "2-digit",
-                              month: "short",
-                              year: "numeric",
-                            }
-                          )}
-                          {a.notes ? ` • ${a.notes}` : ""}
-                        </p>
-                      </div>
-                      <span
-                        className={`uppercase text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                          a.status === "hadir"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : a.status === "alpha"
-                              ? "bg-red-50 text-red-700"
-                              : "bg-amber-50 text-amber-800"
-                        }`}
-                      >
-                        {a.status}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tabel Kolom Kehadiran */}
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-canvas border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                          <th className="py-2.5 px-3 whitespace-nowrap">Tanggal</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Kegiatan</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Santri</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Kelas</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap">Keterangan</th>
+                          <th className="py-2.5 px-3 whitespace-nowrap text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-surface">
+                        {filteredAttendance.map((a) => (
+                          <tr key={a.id} className="hover:bg-slate-50/70">
+                            <td className="py-2.5 px-3 whitespace-nowrap text-slate-600">
+                              {new Date(a.attendance_date).toLocaleDateString("id-ID", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/5 text-primary">
+                                {a.activity_type || "KBM"}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 font-semibold text-primary whitespace-nowrap">
+                              {a.students?.full_name ?? "-"}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-500 whitespace-nowrap">
+                              {a.classes?.name ?? "Umum"}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600 max-w-[200px] truncate">
+                              {a.notes || "—"}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap text-right">
+                              <span
+                                className={`uppercase text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                                  a.status === "hadir"
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : a.status === "alpha"
+                                      ? "bg-red-50 text-red-700"
+                                      : a.status === "sakit"
+                                        ? "bg-amber-50 text-amber-800"
+                                        : "bg-blue-50 text-blue-700"
+                                }`}
+                              >
+                                {a.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               )}
             </section>
           )}
