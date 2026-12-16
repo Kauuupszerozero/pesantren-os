@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import {
-  ShieldCheck,
   Mail,
   Lock,
   Eye,
@@ -174,9 +173,7 @@ export function LoginPage() {
               PESANTREN OS
             </h1>
           </div>
-          <div className="w-11 h-11 rounded-2xl bg-white/10 flex items-center justify-center">
-            <ShieldCheck className="w-6 h-6 text-accent" />
-          </div>
+          <img src="/icons/icon.svg" alt="PESANTREN OS" className="w-11 h-11 rounded-2xl object-cover shrink-0 ring-1 ring-white/15" />
         </div>
 
         <div className="p-6 space-y-5">
