@@ -14,6 +14,7 @@ export default defineConfig({
         "icons/icon.svg",
         "icons/icon-192.png",
         "icons/icon-512.png",
+        "icons/icon-512-maskable.png",
       ],
       manifest: {
         id: "/",
@@ -23,6 +24,7 @@ export default defineConfig({
         theme_color: "#142B45",
         background_color: "#F5F7FA",
         display: "standalone",
+        orientation: "portrait",
         start_url: "/",
         icons: [
           {
@@ -38,7 +40,7 @@ export default defineConfig({
             purpose: "any",
           },
           {
-            src: "/icons/icon-512.png",
+            src: "/icons/icon-512-maskable.png",
             sizes: "512x512",
             type: "image/png",
             purpose: "maskable",
