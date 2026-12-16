@@ -190,4 +190,22 @@ export const PESANTREN_MODULES: ModuleItem[] = [
       "wali_santri",
     ],
   },
+  {
+    id: "rules",
+    code: "M12",
+    title: "Adab, SK & Tata Tertib",
+    description:
+      "Peraturan umum pondok, SK pimpinan, sistem poin, dan rekap otomatis poin santri.",
+    path: "/modul/tata-tertib",
+    status: "mvp",
+    allowedRoles: [
+      "pimpinan_pondok",
+      "admin_it",
+      "admin_sekretariat",
+      "bendahara",
+      "kepala_bagian",
+      "ustaz_pengurus",
+      "wali_santri",
+    ],
+  },
 ];

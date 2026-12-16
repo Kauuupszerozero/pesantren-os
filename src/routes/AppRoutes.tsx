@@ -18,6 +18,7 @@ import { StudentsPage } from "../modules/students/StudentsPage";
 import { EducationPage } from "../modules/education/EducationPage";
 import { InventoryPage } from "../modules/inventory/InventoryPage";
 import { HrPage } from "../modules/hr/HrPage";
+import { RulesPage } from "../modules/rules/RulesPage";
 import { ProtectedRoute } from "./ProtectedRoute";
 import { PESANTREN_MODULES } from "../types/navigation";
 
@@ -240,6 +241,7 @@ export function AppRoutes() {
             }
           />
           <Route path="/modul/santri" element={<StudentsPage />} />
+          <Route path="/modul/tata-tertib" element={<RulesPage />} />
           <Route
             path="/modul/pembayaran"
             element={
