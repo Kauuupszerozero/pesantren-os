@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#142B45" />
+    <meta name="theme-color" content="#0E2036" />
     <title>PESANTREN OS — Sistem Manajemen Pesantren Terpadu</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,7 +15,7 @@
       html, body {
         margin: 0;
         padding: 0;
-        background-color: #142B45;
+        background-color: #0E2036;
       }
       .app-splash {
         position: fixed;
@@ -24,20 +24,20 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        background-color: #142B45;
-        gap: 16px;
+        background: radial-gradient(circle at 50% 45%, #1A3859 0%, #0E2036 100%);
+        gap: 14px;
         z-index: 9999;
       }
       .app-splash img {
-        width: 112px;
-        height: 112px;
+        width: 132px;
+        height: 132px;
         object-fit: contain;
       }
       .app-splash span {
         font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
-        font-size: 18px;
+        font-size: 16px;
         font-weight: 700;
-        letter-spacing: 0.12em;
+        letter-spacing: 0.14em;
         color: #D6AE55;
       }
     </style>
@@ -45,7 +45,7 @@
   <body class="bg-canvas text-slate-800 antialiased">
     <div id="root">
       <div class="app-splash" aria-label="Memuat PESANTREN OS">
-        <img src="/icons/icon.svg" alt="PESANTREN OS" />
+        <img src="/icons/icon-splash.svg" alt="PESANTREN OS" />
         <span>PESANTREN OS</span>
       </div>
     </div>

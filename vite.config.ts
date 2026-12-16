@@ -12,6 +12,7 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: [
         "icons/icon.svg",
+        "icons/icon-splash.svg",
         "icons/icon-192.png",
         "icons/icon-512.png",
         "icons/icon-512-maskable.png",
@@ -22,7 +23,7 @@ export default defineConfig({
         short_name: "PESANTREN OS",
         description: "Sistem manajemen pesantren terpadu berbasis mobile-first",
         theme_color: "#142B45",
-        background_color: "#142B45",
+        background_color: "#0E2036",
         display: "standalone",
         orientation: "portrait",
         start_url: "/",
