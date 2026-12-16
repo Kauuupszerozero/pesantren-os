@@ -107,6 +107,11 @@ export function ProfileBiodataModal({
         return;
       }
 
+      await supabase
+        .from("staff")
+        .update({ photo_path: filePath })
+        .eq("profile_id", account.id);
+
       await onUpdated();
     } finally {
       setUploadingPhoto(false);
@@ -119,9 +124,7 @@ export function ProfileBiodataModal({
     if (!supabase || !form.full_name.trim()) return;
     setSaving(true);
 
-    const { error: updErr } = await supabase
-      .from("profiles")
-      .update({
+    const bioPayload = {
         full_name: form.full_name.trim(),
         phone: form.phone.trim() || null,
         nip: form.nip.trim() || null,
@@ -133,8 +136,28 @@ export function ProfileBiodataModal({
         join_year: form.join_year ? Number(form.join_year) : null,
         address: form.address.trim() || null,
         bio_notes: form.bio_notes.trim() || null,
-      })
+      };
+    const { error: updErr } = await supabase
+      .from("profiles")
+      .update(bioPayload)
       .eq("id", account.id);
+    if (!updErr) {
+      await supabase
+        .from("staff")
+        .update({
+          full_name: bioPayload.full_name,
+          phone: bioPayload.phone,
+          gender: bioPayload.gender,
+          birth_place: bioPayload.birth_place,
+          birth_date: bioPayload.birth_date,
+          education: bioPayload.education,
+          specialty: bioPayload.specialty,
+          join_year: bioPayload.join_year,
+          address: bioPayload.address,
+          bio_notes: bioPayload.bio_notes,
+        })
+        .eq("profile_id", account.id);
+    }
 
     setSaving(false);
     if (updErr) {

@@ -97,6 +97,15 @@ export function ProfilePage() {
 
     setPendingPhotoFile(null);
     setPhotoPreview(null);
+    await supabase
+      .from("staff")
+      .update({
+        full_name: fullName.trim(),
+        phone: phone.trim() || null,
+        photo_path: nextPhotoPath,
+      })
+      .eq("profile_id", user.id);
+
     await refreshProfile();
     setFeedback({
       type: "success",
