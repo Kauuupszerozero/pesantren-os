@@ -22,7 +22,7 @@ export default defineConfig({
         short_name: "PESANTREN OS",
         description: "Sistem manajemen pesantren terpadu berbasis mobile-first",
         theme_color: "#142B45",
-        background_color: "#F5F7FA",
+        background_color: "#142B45",
         display: "standalone",
         orientation: "portrait",
         start_url: "/",

@@ -11,9 +11,44 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
       rel="stylesheet"
     />
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background-color: #142B45;
+      }
+      .app-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background-color: #142B45;
+        gap: 16px;
+        z-index: 9999;
+      }
+      .app-splash img {
+        width: 112px;
+        height: 112px;
+        object-fit: contain;
+      }
+      .app-splash span {
+        font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        color: #D6AE55;
+      }
+    </style>
   </head>
   <body class="bg-canvas text-slate-800 antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div class="app-splash" aria-label="Memuat PESANTREN OS">
+        <img src="/icons/icon.svg" alt="PESANTREN OS" />
+        <span>PESANTREN OS</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
