@@ -1,6 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
-import { Bell, Check, CheckCheck, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Bell,
+  BellRing,
+  CalendarClock,
+  Check,
+  CheckCheck,
+  Clock,
+  Edit3,
+  Loader2,
+  Moon,
+  Plus,
+  Send,
+  Settings2,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import type { RoleCode } from "../../types/auth";
 import { useAuth } from "../users/AuthContext";
 
 interface NotificationRow {
@@ -11,32 +28,279 @@ interface NotificationRow {
   created_at: string;
 }
 
-export function NotificationsPage() {
-  const { user } = useAuth();
-  const [items, setItems] = useState<NotificationRow[]>([]);
-  const [loading, setLoading] = useState(true);
+type RuleCategory = "kegiatan" | "spp" | "pengumuman" | "adzan" | "custom";
 
-  const loadNotifications = useCallback(async () => {
+interface NotificationRule {
+  id: string;
+  title: string;
+  message: string;
+  category: RuleCategory;
+  schedule_time: string | null;
+  lead_minutes: number;
+  target_roles: RoleCode[];
+  is_active: boolean;
+  created_at: string;
+}
+
+interface PrayerScheduleSettings {
+  id: string;
+  city_name: string;
+  subuh: string;
+  dzuhur: string;
+  ashar: string;
+  maghrib: string;
+  isya: string;
+  lead_minutes: number;
+  is_active: boolean;
+  target_roles: RoleCode[];
+}
+
+const ALL_ROLE_OPTIONS: { code: RoleCode; label: string }[] = [
+  { code: "pimpinan_pondok", label: "Pimpinan Pondok" },
+  { code: "admin_it", label: "Admin IT" },
+  { code: "admin_sekretariat", label: "Admin Sekretariat" },
+  { code: "bendahara", label: "Bendahara" },
+  { code: "kepala_bagian", label: "Kepala Bagian" },
+  { code: "ustaz_pengurus", label: "Ustaz / Pengurus" },
+  { code: "wali_santri", label: "Wali Santri" },
+];
+
+const STAFF_AND_LEADERSHIP_ROLES: RoleCode[] = [
+  "pimpinan_pondok",
+  "admin_it",
+  "admin_sekretariat",
+  "bendahara",
+  "kepala_bagian",
+  "ustaz_pengurus",
+];
+
+const ALL_ROLES: RoleCode[] = ALL_ROLE_OPTIONS.map((r) => r.code);
+
+const CATEGORY_META: Record<
+  RuleCategory,
+  { label: string; badgeClass: string }
+> = {
+  kegiatan: {
+    label: "Kegiatan",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  spp: {
+    label: "SPP Bulanan",
+    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+  },
+  pengumuman: {
+    label: "Pengumuman",
+    badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
+  },
+  adzan: {
+    label: "Adzan",
+    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  },
+  custom: {
+    label: "Kustom",
+    badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+};
+
+function getRoleLabel(code: RoleCode): string {
+  return ALL_ROLE_OPTIONS.find((r) => r.code === code)?.label ?? code;
+}
+
+function parseHHMM(hhmm: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function formatDiff(minutes: number): string {
+  if (minutes <= 0) return "Sekarang";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h > 0 && m > 0) return `${h} jam ${m} mnt`;
+  if (h > 0) return `${h} jam`;
+  return `${m} mnt`;
+}
+
+export function NotificationsPage() {
+  const { user, hasRole } = useAuth();
+  const canManage = hasRole(["pimpinan_pondok", "admin_it"]);
+
+  const [activeTab, setActiveTab] = useState<"inbox" | "schedule" | "manage">(
+    "inbox"
+  );
+  const [items, setItems] = useState<NotificationRow[]>([]);
+  const [rules, setRules] = useState<NotificationRule[]>([]);
+  const [prayer, setPrayer] = useState<PrayerScheduleSettings>({
+    id: "default",
+    city_name: "Sukabumi",
+    subuh: "04:32",
+    dzuhur: "11:55",
+    ashar: "15:18",
+    maghrib: "18:02",
+    isya: "19:16",
+    lead_minutes: 10,
+    is_active: true,
+    target_roles: ALL_ROLES,
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [savingPrayer, setSavingPrayer] = useState(false);
+  const [statusBanner, setStatusBanner] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  const [notifPermission, setNotifPermission] = useState<string>(
+    typeof window !== "undefined" && "Notification" in window
+      ? Notification.permission
+      : "unsupported"
+  );
+
+  // Modal buat / edit aturan
+  const [showRuleModal, setShowRuleModal] = useState(false);
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [ruleTitle, setRuleTitle] = useState("");
+  const [ruleMessage, setRuleMessage] = useState("");
+  const [ruleCategory, setRuleCategory] = useState<RuleCategory>("kegiatan");
+  const [ruleTime, setRuleTime] = useState("18:20");
+  const [ruleLeadMinutes, setRuleLeadMinutes] = useState(15);
+  const [ruleTargetRoles, setRuleTargetRoles] = useState<RoleCode[]>(
+    STAFF_AND_LEADERSHIP_ROLES
+  );
+  const [savingRule, setSavingRule] = useState(false);
+  const [broadcastingId, setBroadcastingId] = useState<string | null>(null);
+
+  // Jam berjalan untuk countdown adzan & trigger lokal
+  const [nowDate, setNowDate] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowDate(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const loadAll = useCallback(async () => {
     if (!supabase || !user) return;
     setLoading(true);
-    const { data } = await supabase
-      .from("notifications")
-      .select("id, title, message, is_read, created_at")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
+    const [notifRes, rulesRes, prayerRes] = await Promise.all([
+      supabase
+        .from("notifications")
+        .select("id, title, message, is_read, created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("notification_rules")
+        .select("*")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("prayer_schedule_settings")
+        .select("*")
+        .eq("id", "default")
+        .maybeSingle(),
+    ]);
 
-    setItems((data as NotificationRow[]) ?? []);
+    setItems((notifRes.data as NotificationRow[]) ?? []);
+    if (rulesRes.data) {
+      setRules(rulesRes.data as NotificationRule[]);
+    }
+    if (prayerRes.data) {
+      setPrayer(prayerRes.data as PrayerScheduleSettings);
+    }
     setLoading(false);
   }, [user]);
 
   useEffect(() => {
-    void loadNotifications();
-  }, [loadNotifications]);
+    void loadAll();
+  }, [loadAll]);
+
+  // Pengingat lokal otomatis jika izin notifikasi perangkat aktif
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      !("Notification" in window) ||
+      Notification.permission !== "granted"
+    ) {
+      return;
+    }
+
+    const currentMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+    const todayKey = nowDate.toISOString().slice(0, 10);
+
+    // Cek pengingat adzan
+    if (prayer.is_active && hasRole(prayer.target_roles)) {
+      const prayerSlots = [
+        { key: "Subuh", time: prayer.subuh },
+        { key: "Dzuhur", time: prayer.dzuhur },
+        { key: "Ashar", time: prayer.ashar },
+        { key: "Maghrib", time: prayer.maghrib },
+        { key: "Isya", time: prayer.isya },
+      ];
+      for (const slot of prayerSlots) {
+        const mins = parseHHMM(slot.time);
+        if (mins === null) continue;
+        const triggerAt = (mins - prayer.lead_minutes + 1440) % 1440;
+        if (currentMinutes === triggerAt) {
+          const storageKey = `pesantrenos_notif_${todayKey}_adzan_${slot.key}`;
+          if (!localStorage.getItem(storageKey)) {
+            localStorage.setItem(storageKey, "1");
+            new Notification(
+              prayer.lead_minutes > 0
+                ? `${prayer.lead_minutes} Menit Menuju Adzan ${slot.key}`
+                : `Waktu Adzan ${slot.key} (${prayer.city_name})`,
+              {
+                body: `Jadwal ${slot.key} pukul ${slot.time} WIB (${prayer.city_name}). Mari bersiap menuju masjid.`,
+                icon: "/icons/icon-192.png",
+              }
+            );
+          }
+        }
+      }
+    }
+
+    // Cek pengingat kegiatan / aturan kustom
+    for (const rule of rules) {
+      if (!rule.is_active || !hasRole(rule.target_roles) || !rule.schedule_time) {
+        continue;
+      }
+      const mins = parseHHMM(rule.schedule_time);
+      if (mins === null) continue;
+      const triggerAt = (mins - rule.lead_minutes + 1440) % 1440;
+      if (currentMinutes === triggerAt) {
+        const storageKey = `pesantrenos_notif_${todayKey}_rule_${rule.id}`;
+        if (!localStorage.getItem(storageKey)) {
+          localStorage.setItem(storageKey, "1");
+          new Notification(
+            rule.lead_minutes > 0
+              ? `Pengingat (${rule.lead_minutes} mnt lagi): ${rule.title}`
+              : rule.title,
+            {
+              body: rule.message,
+              icon: "/icons/icon-192.png",
+            }
+          );
+        }
+      }
+    }
+  }, [nowDate, prayer, rules, hasRole]);
+
+  const requestDeviceNotif = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const perm = await Notification.requestPermission();
+    setNotifPermission(perm);
+    if (perm === "granted") {
+      setStatusBanner({
+        type: "success",
+        text: "Notifikasi perangkat berhasil diaktifkan.",
+      });
+    }
+  };
 
   const markAsRead = async (id: string) => {
     if (!supabase) return;
     await supabase.from("notifications").update({ is_read: true }).eq("id", id);
-    await loadNotifications();
+    await loadAll();
   };
 
   const markAllRead = async () => {
@@ -46,24 +310,236 @@ export function NotificationsPage() {
       .update({ is_read: true })
       .eq("user_id", user.id)
       .eq("is_read", false);
-    await loadNotifications();
+    await loadAll();
+  };
+
+  const savePrayerSettings = async () => {
+    if (!supabase || !canManage) return;
+    setSavingPrayer(true);
+    setStatusBanner(null);
+    const { error } = await supabase
+      .from("prayer_schedule_settings")
+      .upsert({
+        id: "default",
+        city_name: prayer.city_name.trim() || "Sukabumi",
+        subuh: prayer.subuh,
+        dzuhur: prayer.dzuhur,
+        ashar: prayer.ashar,
+        maghrib: prayer.maghrib,
+        isya: prayer.isya,
+        lead_minutes: Number(prayer.lead_minutes) || 0,
+        is_active: prayer.is_active,
+        target_roles: prayer.target_roles,
+        updated_at: new Date().toISOString(),
+      });
+    setSavingPrayer(false);
+    if (error) {
+      setStatusBanner({ type: "error", text: error.message });
+    } else {
+      setStatusBanner({
+        type: "success",
+        text: "Jadwal Adzan dan pengaturan pengingat berhasil disimpan.",
+      });
+      await loadAll();
+    }
+  };
+
+  const openNewRuleModal = () => {
+    setEditingRuleId(null);
+    setRuleTitle("");
+    setRuleMessage("");
+    setRuleCategory("kegiatan");
+    setRuleTime("18:20");
+    setRuleLeadMinutes(15);
+    setRuleTargetRoles(STAFF_AND_LEADERSHIP_ROLES);
+    setShowRuleModal(true);
+  };
+
+  const openEditRuleModal = (rule: NotificationRule) => {
+    setEditingRuleId(rule.id);
+    setRuleTitle(rule.title);
+    setRuleMessage(rule.message);
+    setRuleCategory(rule.category);
+    setRuleTime(rule.schedule_time ?? "");
+    setRuleLeadMinutes(rule.lead_minutes);
+    setRuleTargetRoles(rule.target_roles);
+    setShowRuleModal(true);
+  };
+
+  const toggleRoleInSelection = (
+    current: RoleCode[],
+    code: RoleCode,
+    setter: (next: RoleCode[]) => void
+  ) => {
+    if (current.includes(code)) {
+      if (current.length === 1) return;
+      setter(current.filter((r) => r !== code));
+    } else {
+      setter([...current, code]);
+    }
+  };
+
+  const saveRule = async (sendImmediately: boolean) => {
+    if (!supabase || !canManage) return;
+    if (!ruleTitle.trim() || !ruleMessage.trim()) {
+      setStatusBanner({
+        type: "error",
+        text: "Judul dan isi pesan notifikasi wajib diisi.",
+      });
+      return;
+    }
+
+    setSavingRule(true);
+    setStatusBanner(null);
+
+    const payload = {
+      title: ruleTitle.trim(),
+      message: ruleMessage.trim(),
+      category: ruleCategory,
+      schedule_time: ruleTime.trim() || null,
+      lead_minutes: Math.max(0, Number(ruleLeadMinutes) || 0),
+      target_roles: ruleTargetRoles,
+      updated_at: new Date().toISOString(),
+    };
+
+    let errorMsg: string | null = null;
+    if (editingRuleId) {
+      const { error } = await supabase
+        .from("notification_rules")
+        .update(payload)
+        .eq("id", editingRuleId);
+      if (error) errorMsg = error.message;
+    } else {
+      const { error } = await supabase.from("notification_rules").insert({
+        ...payload,
+        is_active: true,
+        created_by: user?.id ?? null,
+      });
+      if (error) errorMsg = error.message;
+    }
+
+    if (errorMsg) {
+      setSavingRule(false);
+      setStatusBanner({ type: "error", text: errorMsg });
+      return;
+    }
+
+    let sentCount = 0;
+    if (sendImmediately) {
+      const { data: rpcData, error: rpcErr } = await supabase.rpc(
+        "broadcast_notification_to_roles",
+        {
+          p_title: payload.title,
+          p_message: payload.message,
+          p_target_roles: payload.target_roles,
+        }
+      );
+      if (rpcErr) {
+        setSavingRule(false);
+        setStatusBanner({ type: "error", text: rpcErr.message });
+        return;
+      }
+      sentCount = Number(rpcData ?? 0);
+    }
+
+    setSavingRule(false);
+    setShowRuleModal(false);
+    setStatusBanner({
+      type: "success",
+      text: sendImmediately
+        ? `Aturan disimpan & notifikasi langsung dikirim ke ${sentCount} akun.`
+        : "Aturan notifikasi kustom berhasil disimpan.",
+    });
+    await loadAll();
+  };
+
+  const toggleRuleActive = async (rule: NotificationRule) => {
+    if (!supabase || !canManage) return;
+    await supabase
+      .from("notification_rules")
+      .update({ is_active: !rule.is_active, updated_at: new Date().toISOString() })
+      .eq("id", rule.id);
+    await loadAll();
+  };
+
+  const deleteRule = async (id: string) => {
+    if (!supabase || !canManage) return;
+    await supabase.from("notification_rules").delete().eq("id", id);
+    await loadAll();
+  };
+
+  const broadcastRuleNow = async (rule: NotificationRule) => {
+    if (!supabase || !canManage) return;
+    setBroadcastingId(rule.id);
+    setStatusBanner(null);
+    const { data, error } = await supabase.rpc(
+      "broadcast_notification_to_roles",
+      {
+        p_title: rule.title,
+        p_message: rule.message,
+        p_target_roles: rule.target_roles,
+      }
+    );
+    setBroadcastingId(null);
+    if (error) {
+      setStatusBanner({ type: "error", text: error.message });
+    } else {
+      setStatusBanner({
+        type: "success",
+        text: `Notifikasi "${rule.title}" berhasil dikirim ke ${data ?? 0} akun terpilih.`,
+      });
+      await loadAll();
+    }
   };
 
   const unreadCount = items.filter((i) => !i.is_read).length;
 
+  const myActiveRules = useMemo(
+    () => rules.filter((r) => r.is_active && hasRole(r.target_roles)),
+    [rules, hasRole]
+  );
+
+  const prayerList = useMemo(
+    () => [
+      { name: "Subuh", time: prayer.subuh },
+      { name: "Dzuhur", time: prayer.dzuhur },
+      { name: "Ashar", time: prayer.ashar },
+      { name: "Maghrib", time: prayer.maghrib },
+      { name: "Isya", time: prayer.isya },
+    ],
+    [prayer]
+  );
+
+  const nextPrayerInfo = useMemo(() => {
+    const nowMins = nowDate.getHours() * 60 + nowDate.getMinutes();
+    for (const p of prayerList) {
+      const m = parseHHMM(p.time);
+      if (m !== null && m >= nowMins) {
+        return { ...p, diff: m - nowMins };
+      }
+    }
+    const subuhMins = parseHHMM(prayer.subuh) ?? 270;
+    return {
+      name: "Subuh",
+      time: prayer.subuh,
+      diff: 1440 - nowMins + subuhMins,
+    };
+  }, [nowDate, prayerList, prayer.subuh]);
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="space-y-4 pb-6">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold text-primary font-heading">
-            Pusat Notifikasi
+            Pusat Notifikasi & Pengingat
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Pemberitahuan khusus akun Anda.
+            Pengumuman, pengingat kegiatan, jadwal SPP, dan jadwal adzan.
           </p>
         </div>
 
-        {unreadCount > 0 && (
+        {activeTab === "inbox" && unreadCount > 0 && (
           <button
             type="button"
             onClick={() => void markAllRead()}
@@ -75,50 +551,757 @@ export function NotificationsPage() {
         )}
       </div>
 
-      <div className="bg-surface rounded-2xl border border-slate-200 divide-y divide-slate-100">
-        {loading ? (
-          <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-500">
-            <Loader2 className="w-4 h-4 animate-spin text-secondary" />
-            <span>Memuat notifikasi...</span>
-          </div>
-        ) : items.length === 0 ? (
-          <div className="p-8 text-center space-y-2">
-            <Bell className="w-7 h-7 text-slate-300 mx-auto" />
-            <p className="text-xs text-slate-500">
-              Belum ada notifikasi untuk Anda.
-            </p>
-          </div>
-        ) : (
-          items.map((item) => (
-            <div
-              key={item.id}
-              className={`p-4 flex items-start justify-between gap-3 ${
-                item.is_read ? "opacity-70" : "bg-emerald-50/30"
+      {/* Tabs */}
+      <div className="bg-slate-200/70 p-1 rounded-2xl grid grid-cols-3 gap-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab("inbox")}
+          className={`py-2 px-2 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+            activeTab === "inbox"
+              ? "bg-secondary text-white shadow-sm"
+              : "text-slate-600 hover:text-primary"
+          }`}
+        >
+          <Bell className="w-3.5 h-3.5" />
+          <span>Kotak Masuk</span>
+          {unreadCount > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                activeTab === "inbox"
+                  ? "bg-white/20 text-white"
+                  : "bg-secondary text-white"
               }`}
             >
-              <div className="space-y-1 min-w-0">
-                <p className="text-sm font-bold text-primary">{item.title}</p>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {item.message}
-                </p>
-                <p className="text-[11px] text-slate-400">
-                  {new Date(item.created_at).toLocaleString("id-ID")}
-                </p>
-              </div>
-              {!item.is_read && (
-                <button
-                  type="button"
-                  onClick={() => void markAsRead(item.id)}
-                  aria-label="Tandai dibaca"
-                  className="p-2 rounded-lg bg-secondary/10 text-secondary shrink-0"
-                >
-                  <Check className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          ))
+              {unreadCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("schedule")}
+          className={`py-2 px-2 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+            activeTab === "schedule"
+              ? "bg-secondary text-white shadow-sm"
+              : "text-slate-600 hover:text-primary"
+          }`}
+        >
+          <Moon className="w-3.5 h-3.5" />
+          <span>Jadwal & Adzan</span>
+        </button>
+
+        {canManage ? (
+          <button
+            type="button"
+            onClick={() => setActiveTab("manage")}
+            className={`py-2 px-2 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+              activeTab === "manage"
+                ? "bg-secondary text-white shadow-sm"
+                : "text-slate-600 hover:text-primary"
+            }`}
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+            <span>Atur Notifikasi</span>
+          </button>
+        ) : (
+          <div className="py-2 px-2 rounded-xl text-[11px] font-medium text-slate-400 flex items-center justify-center gap-1">
+            <Clock className="w-3.5 h-3.5" />
+            <span>Aktif ({myActiveRules.length})</span>
+          </div>
         )}
       </div>
+
+      {/* Status Banner */}
+      {statusBanner && (
+        <div
+          className={`rounded-xl px-3.5 py-2.5 text-xs font-medium border flex items-center justify-between gap-2 ${
+            statusBanner.type === "success"
+              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+              : "bg-red-50 text-red-700 border-red-200"
+          }`}
+        >
+          <span>{statusBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setStatusBanner(null)}
+            className="p-0.5 opacity-70 hover:opacity-100"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* TAB 1: KOTAK MASUK */}
+      {activeTab === "inbox" && (
+        <div className="space-y-3">
+          {notifPermission === "default" && (
+            <div className="bg-primary text-white rounded-2xl p-3.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                  <BellRing className="w-4 h-4 text-accent" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold">
+                    Aktifkan Notifikasi Perangkat
+                  </p>
+                  <p className="text-[11px] text-slate-300">
+                    Agar pengingat adzan & kegiatan muncul otomatis di layar HP.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void requestDeviceNotif()}
+                className="px-3 py-1.5 rounded-xl bg-secondary text-white text-xs font-semibold shrink-0"
+              >
+                Aktifkan
+              </button>
+            </div>
+          )}
+
+          {/* Ringkasan Jadwal Adzan Singkat di Kotak Masuk */}
+          {prayer.is_active && hasRole(prayer.target_roles) && (
+            <div className="bg-gradient-to-br from-primary to-[#0E2036] text-white rounded-2xl p-4 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Moon className="w-4 h-4 text-accent" />
+                  <span className="text-xs font-bold text-accent uppercase tracking-wide">
+                    Adzan Berikutnya • {prayer.city_name}
+                  </span>
+                </div>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/10 text-emerald-300 font-medium">
+                  Pengingat {prayer.lead_minutes} mnt sebelum
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between">
+                <p className="text-base font-bold font-heading">
+                  {nextPrayerInfo.name} — {nextPrayerInfo.time} WIB
+                </p>
+                <span className="text-xs text-slate-300">
+                  {formatDiff(nextPrayerInfo.diff)} lagi
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Daftar Notifikasi */}
+          <div className="bg-surface rounded-2xl border border-slate-200 divide-y divide-slate-100">
+            {loading ? (
+              <div className="p-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+                <Loader2 className="w-4 h-4 animate-spin text-secondary" />
+                <span>Memuat notifikasi...</span>
+              </div>
+            ) : items.length === 0 ? (
+              <div className="p-8 text-center space-y-2">
+                <Bell className="w-7 h-7 text-slate-300 mx-auto" />
+                <p className="text-xs text-slate-500">
+                  Belum ada notifikasi masuk untuk akun Anda.
+                </p>
+              </div>
+            ) : (
+              items.map((item) => (
+                <div
+                  key={item.id}
+                  className={`p-4 flex items-start justify-between gap-3 ${
+                    item.is_read ? "opacity-75" : "bg-emerald-50/40"
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      {!item.is_read && (
+                        <span className="w-2 h-2 rounded-full bg-secondary shrink-0" />
+                      )}
+                      <p className="text-sm font-bold text-primary">
+                        {item.title}
+                      </p>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {item.message}
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      {new Date(item.created_at).toLocaleString("id-ID")}
+                    </p>
+                  </div>
+                  {!item.is_read && (
+                    <button
+                      type="button"
+                      onClick={() => void markAsRead(item.id)}
+                      aria-label="Tandai dibaca"
+                      className="p-2 rounded-lg bg-secondary/10 text-secondary shrink-0"
+                    >
+                      <Check className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: JADWAL & ADZAN */}
+      {activeTab === "schedule" && (
+        <div className="space-y-4">
+          {/* Card Jadwal Adzan Hari Ini */}
+          <div className="bg-gradient-to-br from-primary to-[#0E2036] text-white rounded-2xl p-4 shadow-sm space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
+                  <Moon className="w-5 h-5 text-accent" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold font-heading">
+                    Jadwal Adzan Hari Ini ({prayer.city_name})
+                  </h2>
+                  <p className="text-xs text-accent">
+                    Menuju {nextPrayerInfo.name} • {nextPrayerInfo.time} WIB (
+                    {formatDiff(nextPrayerInfo.diff)} lagi)
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5">
+              {prayerList.map((p) => {
+                const isNext = p.name === nextPrayerInfo.name;
+                return (
+                  <div
+                    key={p.name}
+                    className={`rounded-xl py-2.5 px-1 text-center border transition ${
+                      isNext
+                        ? "bg-secondary border-accent text-white shadow-sm"
+                        : "bg-white/5 border-white/10 text-slate-200"
+                    }`}
+                  >
+                    <p className="text-[10px] font-medium opacity-85">
+                      {p.name}
+                    </p>
+                    <p className="text-xs font-bold mt-0.5">{p.time}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-[11px] text-emerald-200">
+                <Bell className="w-3 h-3" />
+                Pengingat: {prayer.lead_minutes} mnt sebelum adzan
+              </span>
+              <span className="text-[11px] text-slate-300">
+                {prayer.is_active ? "Aktif" : "Nonaktif"}
+              </span>
+            </div>
+          </div>
+
+          {/* Daftar Pengingat & Aturan yang Berlaku untuk Akun Ini */}
+          <div className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 text-secondary" />
+                <h2 className="text-sm font-bold text-primary font-heading">
+                  Pengingat Aktif untuk Akun Anda
+                </h2>
+              </div>
+              <span className="text-[11px] text-slate-500">
+                {myActiveRules.length} jadwal
+              </span>
+            </div>
+
+            {myActiveRules.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                Belum ada jadwal pengingat aktif untuk peran Anda.
+              </p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {myActiveRules.map((rule) => {
+                  const meta = CATEGORY_META[rule.category] ?? CATEGORY_META.custom;
+                  return (
+                    <div key={rule.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-bold text-primary">
+                          {rule.title}
+                        </p>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${meta.badgeClass}`}
+                        >
+                          {meta.label}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {rule.message}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-slate-500">
+                        {rule.schedule_time && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium">
+                            <Clock className="w-3 h-3 text-secondary" />
+                            {rule.schedule_time}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-medium">
+                          {rule.lead_minutes > 0
+                            ? `${rule.lead_minutes} mnt sebelum`
+                            : "Sesuai jadwal"}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: ATUR NOTIFIKASI (KHUSUS PIMPINAN & ADMIN IT) */}
+      {activeTab === "manage" && canManage && (
+        <div className="space-y-4">
+          {/* Pengaturan Jadwal Adzan */}
+          <div className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Moon className="w-4 h-4 text-primary" />
+                <h2 className="text-sm font-bold text-primary font-heading">
+                  Pengaturan Jadwal Adzan & Pengingat
+                </h2>
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={prayer.is_active}
+                  onChange={(e) =>
+                    setPrayer((prev) => ({ ...prev, is_active: e.target.checked }))
+                  }
+                  className="rounded border-slate-300 text-secondary focus:ring-secondary"
+                />
+                <span>Aktif</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Kota / Wilayah
+                </label>
+                <input
+                  type="text"
+                  value={prayer.city_name}
+                  onChange={(e) =>
+                    setPrayer((p) => ({ ...p, city_name: e.target.value }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Pengingat Sebelum Adzan (Menit)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={prayer.lead_minutes}
+                  onChange={(e) =>
+                    setPrayer((p) => ({
+                      ...p,
+                      lead_minutes: Number(e.target.value) || 0,
+                    }))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5">
+              {(
+                [
+                  ["subuh", "Subuh"],
+                  ["dzuhur", "Dzuhur"],
+                  ["ashar", "Ashar"],
+                  ["maghrib", "Maghrib"],
+                  ["isya", "Isya"],
+                ] as const
+              ).map(([field, label]) => (
+                <div key={field}>
+                  <label className="block text-[10px] font-semibold text-slate-500 mb-1 text-center">
+                    {label}
+                  </label>
+                  <input
+                    type="time"
+                    value={prayer[field]}
+                    onChange={(e) =>
+                      setPrayer((p) => ({ ...p, [field]: e.target.value }))
+                    }
+                    className="w-full px-1 py-1.5 rounded-lg border border-slate-200 text-[11px] text-center focus:outline-none focus:border-secondary"
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <p className="text-[11px] font-semibold text-slate-600 mb-1.5">
+                Berlaku untuk Jenis Akun:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {ALL_ROLE_OPTIONS.map((role) => {
+                  const selected = prayer.target_roles.includes(role.code);
+                  return (
+                    <button
+                      key={role.code}
+                      type="button"
+                      onClick={() =>
+                        toggleRoleInSelection(
+                          prayer.target_roles,
+                          role.code,
+                          (next) =>
+                            setPrayer((p) => ({ ...p, target_roles: next }))
+                        )
+                      }
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                        selected
+                          ? "bg-primary text-white border-primary"
+                          : "bg-slate-50 text-slate-500 border-slate-200"
+                      }`}
+                    >
+                      {role.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={savingPrayer}
+              onClick={() => void savePrayerSettings()}
+              className="w-full py-2.5 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary/95 disabled:opacity-60 flex items-center justify-center gap-2"
+            >
+              {savingPrayer && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Simpan Pengaturan Adzan</span>
+            </button>
+          </div>
+
+          {/* Daftar Aturan Notifikasi Kustom */}
+          <div className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-primary font-heading">
+                  Aturan Notifikasi Kustom & Kegiatan
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Atur target akun, jadwal, dan menit pengingat sebelum kegiatan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openNewRuleModal}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-secondary text-white text-xs font-semibold shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Buat Aturan</span>
+              </button>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {rules.map((rule) => {
+                const meta = CATEGORY_META[rule.category] ?? CATEGORY_META.custom;
+                return (
+                  <div
+                    key={rule.id}
+                    className={`py-3.5 first:pt-1 last:pb-1 space-y-2 ${
+                      rule.is_active ? "" : "opacity-60"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-sm font-bold text-primary">
+                            {rule.title}
+                          </p>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${meta.badgeClass}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 mt-1">
+                          {rule.message}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void toggleRuleActive(rule)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                          rule.is_active
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-slate-100 text-slate-500"
+                        }`}
+                      >
+                        {rule.is_active ? "Aktif" : "Nonaktif"}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      {rule.schedule_time && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 font-semibold">
+                          Jadwal: {rule.schedule_time}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-semibold">
+                        {rule.lead_minutes > 0
+                          ? `${rule.lead_minutes} mnt sebelum`
+                          : "Tepat waktu"}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1">
+                      {rule.target_roles.map((rc) => (
+                        <span
+                          key={rc}
+                          className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-medium"
+                        >
+                          {getRoleLabel(rc)}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={broadcastingId === rule.id}
+                        onClick={() => void broadcastRuleNow(rule)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-white text-[11px] font-semibold disabled:opacity-50"
+                      >
+                        {broadcastingId === rule.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Send className="w-3 h-3" />
+                        )}
+                        <span>Kirim Sekarang</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openEditRuleModal(rule)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-semibold"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>Ubah</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteRule(rule.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 text-red-600 text-[11px] font-semibold ml-auto"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL BUAT / UBAH ATURAN NOTIFIKASI */}
+      {showRuleModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-surface w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-200 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-primary font-heading">
+                {editingRuleId
+                  ? "Ubah Aturan Notifikasi"
+                  : "Buat Aturan Notifikasi Baru"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowRuleModal(false)}
+                className="p-1.5 rounded-lg bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Judul Notifikasi
+                </label>
+                <input
+                  type="text"
+                  value={ruleTitle}
+                  onChange={(e) => setRuleTitle(e.target.value)}
+                  placeholder="Contoh: Pengingat Pembayaran SPP / Kajian Kitab"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Isi Pesan
+                </label>
+                <textarea
+                  rows={3}
+                  value={ruleMessage}
+                  onChange={(e) => setRuleMessage(e.target.value)}
+                  placeholder="Tulis pesan pengingat atau pengumuman..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Kategori
+                  </label>
+                  <select
+                    value={ruleCategory}
+                    onChange={(e) =>
+                      setRuleCategory(e.target.value as RuleCategory)
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white focus:outline-none focus:border-secondary"
+                  >
+                    <option value="kegiatan">Kegiatan</option>
+                    <option value="spp">SPP Bulanan</option>
+                    <option value="pengumuman">Pengumuman</option>
+                    <option value="adzan">Adzan</option>
+                    <option value="custom">Kustom</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Jam / Jadwal (mis. 18:20)
+                  </label>
+                  <input
+                    type="text"
+                    value={ruleTime}
+                    onChange={(e) => setRuleTime(e.target.value)}
+                    placeholder="18:20 atau Tanggal 1-10"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Ingatkan Berapa Menit Sebelum Kegiatan
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                  {[0, 5, 10, 15, 30, 60].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setRuleLeadMinutes(m)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                        ruleLeadMinutes === m
+                          ? "bg-secondary text-white border-secondary"
+                          : "bg-slate-50 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {m === 0 ? "Tepat waktu" : `${m} mnt`}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  value={ruleLeadMinutes}
+                  onChange={(e) =>
+                    setRuleLeadMinutes(Math.max(0, Number(e.target.value) || 0))
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
+                    <Users className="w-3.5 h-3.5 text-secondary" />
+                    <span>Berlaku untuk Jenis Akun:</span>
+                  </label>
+                  <div className="flex gap-1.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setRuleTargetRoles(ALL_ROLES)}
+                      className="text-secondary font-semibold underline"
+                    >
+                      Semua
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRuleTargetRoles(STAFF_AND_LEADERSHIP_ROLES)
+                      }
+                      className="text-primary font-semibold underline"
+                    >
+                      Staff & Pimpinan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRuleTargetRoles(["wali_santri"])}
+                      className="text-amber-700 font-semibold underline"
+                    >
+                      Wali Santri
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALL_ROLE_OPTIONS.map((role) => {
+                    const selected = ruleTargetRoles.includes(role.code);
+                    return (
+                      <button
+                        key={role.code}
+                        type="button"
+                        onClick={() =>
+                          toggleRoleInSelection(
+                            ruleTargetRoles,
+                            role.code,
+                            setRuleTargetRoles
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                          selected
+                            ? "bg-primary text-white border-primary"
+                            : "bg-slate-50 text-slate-500 border-slate-200"
+                        }`}
+                      >
+                        {role.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                disabled={savingRule}
+                onClick={() => void saveRule(false)}
+                className="py-2.5 rounded-xl bg-slate-100 text-primary text-xs font-semibold hover:bg-slate-200 disabled:opacity-50"
+              >
+                Simpan Aturan
+              </button>
+              <button
+                type="button"
+                disabled={savingRule}
+                onClick={() => void saveRule(true)}
+                className="py-2.5 rounded-xl bg-secondary text-white text-xs font-semibold hover:bg-secondary/95 disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                {savingRule ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Send className="w-3.5 h-3.5" />
+                )}
+                <span>Simpan & Kirim</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
