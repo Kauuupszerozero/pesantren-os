@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.workers.jidane023.pesantren_os.twa",
+      "sha256_cert_fingerprints": [
+        "F5:DD:10:1D:81:66:A2:66:A9:A2:32:5D:12:08:C3:A3:F4:18:FC:F0:A4:61:D3:C3:6B:3F:21:7E:20:88:D4:14"
+      ]
+    }
+  }
+]
