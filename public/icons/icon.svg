@@ -1,6 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#142B45"/>
-  <path d="M256 96L384 148V252C384 334 328 402 256 428C184 402 128 334 128 252V148L256 96Z" fill="#16866A"/>
-  <path d="M256 140L344 176V250C344 308 305 357 256 378C207 357 168 308 168 250V176L256 140Z" fill="#142B45"/>
-  <path d="M214 256L244 286L302 224" fill="none" stroke="#D6AE55" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#1A3859"/>
+      <stop offset="100%" stop-color="#0E2036"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bgGrad)"/>
+  <!-- Rub el Hizb (Bintang Segi Delapan) -->
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="128" y="128" width="256" height="256" stroke="#D6AE55" stroke-width="14"/>
+    <rect x="128" y="128" width="256" height="256" transform="rotate(45 256 256)" stroke="#D6AE55" stroke-width="14"/>
+    <rect x="148" y="148" width="216" height="216" stroke="#16866A" stroke-width="8"/>
+    <rect x="148" y="148" width="216" height="216" transform="rotate(45 256 256)" stroke="#16866A" stroke-width="8"/>
+  </g>
+  <!-- Bintang Kecil & Kubah Masjid -->
+  <path d="M256 154 L262 164 L273 166 L265 174 L267 185 L256 179 L245 185 L247 174 L239 166 L250 164 Z" fill="#D6AE55"/>
+  <path d="M214 242 C214 210 238 196 256 186 C274 196 298 210 298 242" fill="none" stroke="#D6AE55" stroke-width="10" stroke-linecap="round"/>
+  <!-- Kitab Terbuka / Al-Qur'an -->
+  <path d="M176 286 L198 242 C220 242 242 250 256 264 C270 250 292 242 314 242 L336 286 C308 286 280 294 256 310 C232 294 204 286 176 286 Z" fill="#142B45" stroke="#D6AE55" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M186 296 C210 296 234 303 256 318 C278 303 302 296 326 296" fill="none" stroke="#16866A" stroke-width="10" stroke-linecap="round"/>
+  <path d="M256 264 L256 312 M224 316 L246 330 M288 316 L266 330" fill="none" stroke="#D6AE55" stroke-width="9" stroke-linecap="round"/>
 </svg>
