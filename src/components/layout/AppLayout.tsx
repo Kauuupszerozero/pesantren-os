@@ -10,10 +10,12 @@ import {
 } from "lucide-react";
 import { PESANTREN_MODULES } from "../../types/navigation";
 import { useAuth } from "../../modules/users/AuthContext";
+import { useGlobalNotifications } from "../../hooks/useGlobalNotifications";
 
 export function AppLayout() {
   const location = useLocation();
   const { roles, hasRole } = useAuth();
+  const { liveAlert, dismissAlert } = useGlobalNotifications();
 
   const isWaliOnly =
     hasRole("wali_santri") &&
@@ -163,6 +165,21 @@ export function AppLayout() {
         </header>
 
         <main className="flex-1 px-4 py-5 pb-24 md:pb-8 max-w-6xl w-full mx-auto">
+          {liveAlert && (
+            <div className="mb-4 rounded-2xl bg-primary text-white p-3.5 shadow-md border border-accent/40 flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-xs font-bold text-accent">{liveAlert.title}</p>
+                <p className="text-xs text-slate-200 leading-relaxed">{liveAlert.message}</p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissAlert}
+                className="px-2.5 py-1 rounded-lg bg-white/10 text-white text-[11px] font-semibold shrink-0 hover:bg-white/20"
+              >
+                {liveAlert.isPlayingAudio ? "Hentikan Suara" : "Tutup"}
+              </button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

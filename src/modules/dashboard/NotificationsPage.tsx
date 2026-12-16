@@ -14,12 +14,19 @@ import {
   Plus,
   Send,
   Settings2,
+  Square,
   Trash2,
   Upload,
   Users,
   Volume2,
   X,
 } from "lucide-react";
+import {
+  ADZAN_PRESETS,
+  playConfiguredSound,
+  stopActiveAudio,
+  type BuiltinSoundId,
+} from "../../lib/notificationAudio";
 import { supabase } from "../../lib/supabase";
 import type { RoleCode } from "../../types/auth";
 import { useAuth } from "../users/AuthContext";
@@ -33,7 +40,6 @@ interface NotificationRow {
 }
 
 type RuleCategory = "kegiatan" | "spp" | "pengumuman" | "adzan" | "custom";
-type BuiltinSoundId = "adzan_chime" | "default" | "bell_soft" | "silent";
 
 interface NotificationRule {
   id: string;
@@ -86,29 +92,6 @@ const STAFF_AND_LEADERSHIP_ROLES: RoleCode[] = [
 ];
 
 const ALL_ROLES: RoleCode[] = ALL_ROLE_OPTIONS.map((r) => r.code);
-
-const BUILTIN_SOUNDS: { id: BuiltinSoundId; label: string; desc: string }[] = [
-  {
-    id: "adzan_chime",
-    label: "Gema Masjid (Nada Adzan)",
-    desc: "Harmoni lembut bernuansa Islami",
-  },
-  {
-    id: "default",
-    label: "Nada Standar Pesantren",
-    desc: "Dua nada pengingat tenang",
-  },
-  {
-    id: "bell_soft",
-    label: "Lonceng Akademik Halus",
-    desc: "Nada lonceng jernih untuk kegiatan",
-  },
-  {
-    id: "silent",
-    label: "Senyap (Tanpa Suara)",
-    desc: "Hanya tampilkan notifikasi layar",
-  },
-];
 
 const CATEGORY_META: Record<
   RuleCategory,
@@ -164,54 +147,6 @@ function formatDiff(minutes: number): string {
   return `${m} mnt`;
 }
 
-function playBuiltinTone(kind: BuiltinSoundId) {
-  if (kind === "silent" || typeof window === "undefined") return;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext;
-  if (!AudioCtx) return;
-
-  const ctx = new AudioCtx();
-  const playNote = (
-    freq: number,
-    start: number,
-    duration: number,
-    gainVal: number
-  ) => {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = kind === "bell_soft" ? "triangle" : "sine";
-    osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
-    gain.gain.setValueAtTime(0.001, ctx.currentTime + start);
-    gain.gain.exponentialRampToValueAtTime(
-      gainVal,
-      ctx.currentTime + start + 0.03
-    );
-    gain.gain.exponentialRampToValueAtTime(
-      0.001,
-      ctx.currentTime + start + duration
-    );
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(ctx.currentTime + start);
-    osc.stop(ctx.currentTime + start + duration);
-  };
-
-  if (kind === "adzan_chime") {
-    playNote(440, 0, 0.45, 0.18);
-    playNote(554.37, 0.28, 0.45, 0.2);
-    playNote(659.25, 0.56, 0.7, 0.22);
-    playNote(587.33, 1.05, 0.85, 0.16);
-  } else if (kind === "bell_soft") {
-    playNote(880, 0, 0.35, 0.16);
-    playNote(1174.66, 0.22, 0.55, 0.18);
-  } else {
-    playNote(523.25, 0, 0.35, 0.18);
-    playNote(659.25, 0.25, 0.5, 0.18);
-  }
-}
-
 export function NotificationsPage() {
   const { user, hasRole } = useAuth();
   const canManage = hasRole(["pimpinan_pondok", "admin_it"]);
@@ -236,7 +171,7 @@ export function NotificationsPage() {
     longitude: null,
     auto_sync_location: false,
     sound_mode: "builtin",
-    builtin_sound: "adzan_chime",
+    builtin_sound: "makkah",
     custom_sound_path: null,
   });
 
@@ -244,7 +179,7 @@ export function NotificationsPage() {
   const [savingPrayer, setSavingPrayer] = useState(false);
   const [detectingLoc, setDetectingLoc] = useState(false);
   const [uploadingAudio, setUploadingAudio] = useState(false);
-  const [testingSound, setTestingSound] = useState(false);
+  const [isPlayingPreview, setIsPlayingPreview] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     type: "success" | "error";
     text: string;
@@ -385,88 +320,38 @@ export function NotificationsPage() {
     void loadAll();
   }, [loadAll]);
 
-  const playActiveSound = useCallback(async () => {
-    if (prayer.sound_mode === "custom" && prayer.custom_sound_path && supabase) {
-      const { data } = await supabase.storage
-        .from("pesantren-media")
-        .createSignedUrl(prayer.custom_sound_path, 3600);
-      if (data?.signedUrl) {
-        const audio = new Audio(data.signedUrl);
-        await audio.play();
-        return;
-      }
-    }
-    playBuiltinTone(prayer.builtin_sound ?? "adzan_chime");
-  }, [prayer.sound_mode, prayer.custom_sound_path, prayer.builtin_sound]);
-
+  // Sinkronisasi realtime halaman notifikasi
   useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      !("Notification" in window) ||
-      Notification.permission !== "granted"
-    ) {
-      return;
-    }
-
-    const currentMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
-    const todayKey = nowDate.toISOString().slice(0, 10);
-
-    if (prayer.is_active && hasRole(prayer.target_roles)) {
-      const prayerSlots = [
-        { key: "Subuh", time: prayer.subuh },
-        { key: "Dzuhur", time: prayer.dzuhur },
-        { key: "Ashar", time: prayer.ashar },
-        { key: "Maghrib", time: prayer.maghrib },
-        { key: "Isya", time: prayer.isya },
-      ];
-      for (const slot of prayerSlots) {
-        const mins = parseHHMM(slot.time);
-        if (mins === null) continue;
-        const triggerAt = (mins - prayer.lead_minutes + 1440) % 1440;
-        if (currentMinutes === triggerAt) {
-          const storageKey = `pesantrenos_notif_${todayKey}_adzan_${slot.key}`;
-          if (!localStorage.getItem(storageKey)) {
-            localStorage.setItem(storageKey, "1");
-            void playActiveSound();
-            new Notification(
-              prayer.lead_minutes > 0
-                ? `${prayer.lead_minutes} Menit Menuju Adzan ${slot.key}`
-                : `Waktu Adzan ${slot.key} (${prayer.city_name})`,
-              {
-                body: `Jadwal ${slot.key} pukul ${slot.time} WIB (${prayer.city_name}). Mari bersiap menuju masjid.`,
-                icon: "/icons/icon-192.png",
-              }
-            );
+    if (!supabase || !user) return;
+    const ch = supabase
+      .channel(`notif-page-${user.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          void loadAll();
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "prayer_schedule_settings" },
+        (payload) => {
+          if (payload.new) {
+            setPrayer(payload.new as PrayerScheduleSettings);
           }
         }
-      }
-    }
+      )
+      .subscribe();
 
-    for (const rule of rules) {
-      if (!rule.is_active || !hasRole(rule.target_roles) || !rule.schedule_time) {
-        continue;
-      }
-      const mins = parseHHMM(rule.schedule_time);
-      if (mins === null) continue;
-      const triggerAt = (mins - rule.lead_minutes + 1440) % 1440;
-      if (currentMinutes === triggerAt) {
-        const storageKey = `pesantrenos_notif_${todayKey}_rule_${rule.id}`;
-        if (!localStorage.getItem(storageKey)) {
-          localStorage.setItem(storageKey, "1");
-          void playActiveSound();
-          new Notification(
-            rule.lead_minutes > 0
-              ? `Pengingat (${rule.lead_minutes} mnt lagi): ${rule.title}`
-              : rule.title,
-            {
-              body: rule.message,
-              icon: "/icons/icon-192.png",
-            }
-          );
-        }
-      }
-    }
-  }, [nowDate, prayer, rules, hasRole, playActiveSound]);
+    return () => {
+      void supabase.removeChannel(ch);
+    };
+  }, [user, loadAll]);
 
   const requestDeviceNotif = async () => {
     if (typeof window === "undefined" || !("Notification" in window)) return;
@@ -508,7 +393,7 @@ export function NotificationsPage() {
           }));
           setStatusBanner({
             type: "success",
-            text: `Lokasi terdeteksi (${updated.city_name}). Jadwal Adzan otomatis diperbarui sesuai Kemenag RI. Klik Simpan untuk menerapkan.`,
+            text: `Lokasi terdeteksi (${updated.city_name}). Jadwal Adzan otomatis diperbarui sesuai Kemenag RI. Klik Simpan untuk menerapkan ke semua akun.`,
           });
         } catch (err) {
           setStatusBanner({
@@ -577,22 +462,26 @@ export function NotificationsPage() {
     }));
     setStatusBanner({
       type: "success",
-      text: "Audio kustom berhasil diunggah. Klik Simpan Lokasi, Adzan & Suara untuk menerapkannya.",
+      text: "Audio kustom berhasil diunggah. Klik Simpan Lokasi, Adzan & Suara untuk menerapkannya ke semua akun.",
     });
   };
 
-  const handleTestSound = async () => {
-    setTestingSound(true);
-    try {
-      await playActiveSound();
-    } catch {
-      setStatusBanner({
-        type: "error",
-        text: "Gagal memutar audio. Pastikan format audio didukung browser.",
-      });
-    } finally {
-      setTestingSound(false);
+  const handleTestSound = async (overridePreset?: BuiltinSoundId) => {
+    setIsPlayingPreview(true);
+    const ok = await playConfiguredSound({
+      soundMode: overridePreset ? "builtin" : prayer.sound_mode,
+      builtinSound: overridePreset ?? prayer.builtin_sound,
+      customSoundPath: prayer.custom_sound_path,
+      onEnded: () => setIsPlayingPreview(false),
+    });
+    if (!ok) {
+      setIsPlayingPreview(false);
     }
+  };
+
+  const handleStopSound = () => {
+    stopActiveAudio();
+    setIsPlayingPreview(false);
   };
 
   const markAsRead = async (id: string) => {
@@ -640,7 +529,7 @@ export function NotificationsPage() {
     } else {
       setStatusBanner({
         type: "success",
-        text: "Jadwal Adzan, lokasi, dan pengaturan suara notifikasi berhasil disimpan.",
+        text: "Jadwal Adzan, lokasi, dan suara notifikasi berhasil disimpan & langsung tersinkron ke semua akun.",
       });
       await loadAll();
     }
@@ -749,7 +638,7 @@ export function NotificationsPage() {
     setStatusBanner({
       type: "success",
       text: sendImmediately
-        ? `Aturan disimpan & notifikasi langsung dikirim ke ${sentCount} akun.`
+        ? `Aturan disimpan & notifikasi berikut suaranya dikirim ke ${sentCount} akun.`
         : "Aturan notifikasi kustom berhasil disimpan.",
     });
     await loadAll();
@@ -791,7 +680,7 @@ export function NotificationsPage() {
     } else {
       setStatusBanner({
         type: "success",
-        text: `Notifikasi "${rule.title}" berhasil dikirim ke ${data ?? 0} akun terpilih.`,
+        text: `Notifikasi "${rule.title}" berikut suaranya berhasil dikirim ke ${data ?? 0} akun terpilih.`,
       });
       await loadAll();
     }
@@ -1082,7 +971,7 @@ export function NotificationsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-[11px] text-emerald-200">
                 <Bell className="w-3 h-3" />
-                Pengingat: {prayer.lead_minutes} mnt sebelum adzan
+                Pengingat: {prayer.lead_minutes} mnt sebelum (notif biasa)
               </span>
               {prayer.auto_sync_location && (
                 <span className="inline-flex items-center gap-1 text-[11px] text-accent">
@@ -1291,19 +1180,37 @@ export function NotificationsPage() {
                 <div className="flex items-center gap-1.5">
                   <Volume2 className="w-4 h-4 text-primary" />
                   <span className="text-xs font-bold text-primary">
-                    Suara Notifikasi (Khusus Admin IT & Pimpinan)
+                    Suara Adzan & Notifikasi (Admin IT & Pimpinan)
                   </span>
                 </div>
-                <button
-                  type="button"
-                  disabled={testingSound}
-                  onClick={() => void handleTestSound()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-semibold"
-                >
-                  <Volume2 className="w-3 h-3" />
-                  <span>Tes Suara</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {isPlayingPreview ? (
+                    <button
+                      type="button"
+                      onClick={handleStopSound}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-semibold"
+                    >
+                      <Square className="w-3 h-3" />
+                      <span>Hentikan</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleTestSound()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-semibold"
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      <span>Tes Suara</span>
+                    </button>
+                  )}
+                </div>
               </div>
+
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Suara adzan asli berbunyi tepat saat waktu adzan tiba & saat
+                mengirim notifikasi siaran. Pengingat sebelum adzan (mis.{" "}
+                {prayer.lead_minutes} mnt) hanya mengirim notifikasi biasa.
+              </p>
 
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -1317,7 +1224,7 @@ export function NotificationsPage() {
                       : "bg-white text-slate-600 border-slate-200"
                   }`}
                 >
-                  Suara Bawaan Aplikasi
+                  Suara Adzan Populer
                 </button>
                 <button
                   type="button"
@@ -1336,7 +1243,7 @@ export function NotificationsPage() {
 
               {prayer.sound_mode === "builtin" ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {BUILTIN_SOUNDS.map((snd) => {
+                  {ADZAN_PRESETS.map((snd) => {
                     const active = prayer.builtin_sound === snd.id;
                     return (
                       <button
@@ -1344,7 +1251,7 @@ export function NotificationsPage() {
                         type="button"
                         onClick={() => {
                           setPrayer((p) => ({ ...p, builtin_sound: snd.id }));
-                          playBuiltinTone(snd.id);
+                          void handleTestSound(snd.id);
                         }}
                         className={`text-left p-2.5 rounded-xl border transition ${
                           active
@@ -1427,7 +1334,7 @@ export function NotificationsPage() {
               className="w-full py-2.5 rounded-xl bg-primary text-white text-xs font-semibold hover:bg-primary/95 disabled:opacity-60 flex items-center justify-center gap-2"
             >
               {savingPrayer && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Simpan Lokasi, Adzan & Suara</span>
+              <span>Simpan Lokasi, Adzan & Suara (Semua Akun)</span>
             </button>
           </div>
 
