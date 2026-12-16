@@ -121,13 +121,35 @@ export function AttendanceMatrixSection({
   const [editNotes, setEditNotes] = useState<string>("");
   const [savingEdit, setSavingEdit] = useState(false);
 
+  // Muat daftar kegiatan terpusat dari Supabase agar sinkron di semua akun
   useEffect(() => {
+    if (!supabase) return;
+    void supabase
+      .from("app_shared_settings")
+      .select("value")
+      .eq("key", "daily_attendance_habits")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (data && Array.isArray(data.value) && data.value.length > 0) {
+          setHabits(data.value.filter((x): x is string => typeof x === "string" && x.trim().length > 0));
+        }
+      });
+  }, []);
+
+  const persistHabitsToCloud = async (nextHabits: string[]) => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(habits));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextHabits));
     } catch {
       // abaikan
     }
-  }, [habits]);
+    if (!supabase || !canEdit || !user) return;
+    await supabase.from("app_shared_settings").upsert({
+      key: "daily_attendance_habits",
+      value: nextHabits,
+      updated_by: user.id,
+      updated_at: new Date().toISOString(),
+    });
+  };
 
   const monthMeta = useMemo(() => {
     const [yStr, mStr] = attMonth.split("-");
@@ -300,12 +322,20 @@ export function AttendanceMatrixSection({
     }
   };
 
+  const updateAndSyncHabits = (updater: (prev: string[]) => string[]) => {
+    setHabits((prev) => {
+      const next = updater(prev);
+      void persistHabitsToCloud(next);
+      return next;
+    });
+  };
+
   const handleAddHabit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = newHabitInput.trim();
     if (!trimmed) return;
     if (!habits.includes(trimmed)) {
-      setHabits((prev) => [...prev, trimmed]);
+      updateAndSyncHabits((prev) => [...prev, trimmed]);
     }
     setNewHabitInput("");
   };
@@ -313,7 +343,7 @@ export function AttendanceMatrixSection({
   const handleMoveHabit = (index: number, direction: -1 | 1) => {
     const target = index + direction;
     if (target < 0 || target >= habits.length) return;
-    setHabits((prev) => {
+    updateAndSyncHabits((prev) => {
       const next = [...prev];
       const temp = next[index];
       next[index] = next[target];
@@ -324,7 +354,7 @@ export function AttendanceMatrixSection({
 
   const handleDeleteHabit = (index: number) => {
     if (habits.length <= 1) return;
-    setHabits((prev) => prev.filter((_, i) => i !== index));
+    updateAndSyncHabits((prev) => prev.filter((_, i) => i !== index));
     if (editingHabitIdx === index) {
       setEditingHabitIdx(null);
       setEditingHabitName("");
@@ -334,13 +364,13 @@ export function AttendanceMatrixSection({
   const handleSaveRename = (index: number) => {
     const trimmed = editingHabitName.trim();
     if (!trimmed) return;
-    setHabits((prev) => prev.map((h, i) => (i === index ? trimmed : h)));
+    updateAndSyncHabits((prev) => prev.map((h, i) => (i === index ? trimmed : h)));
     setEditingHabitIdx(null);
     setEditingHabitName("");
   };
 
   const handleResetDefault = () => {
-    setHabits(DEFAULT_DAILY_HABITS);
+    updateAndSyncHabits(() => DEFAULT_DAILY_HABITS);
     setEditingHabitIdx(null);
   };
 

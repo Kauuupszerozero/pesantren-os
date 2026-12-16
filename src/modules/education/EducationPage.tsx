@@ -9,8 +9,9 @@ import {
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../users/AuthContext";
 import { AttendanceMatrixSection } from "./AttendanceMatrixSection";
+import { AcademicCalendarSection } from "./AcademicCalendarSection";
 
-type TabKey = "master" | "schedules" | "activities" | "attendance" | "grades";
+type TabKey = "master" | "schedules" | "activities" | "calendar" | "attendance" | "grades";
 type PeriodType = "harian" | "bulanan" | "tahunan";
 
 interface ClassRow {
@@ -354,6 +355,7 @@ export function EducationPage() {
         {(
           [
             ["activities", "Jadwal Kegiatan"],
+            ["calendar", "Kalender Akademik"],
             ["schedules", "Jadwal Pelajaran"],
             ["attendance", "Kehadiran"],
             ["grades", "Nilai"],
@@ -739,6 +741,8 @@ export function EducationPage() {
               </ul>
             </section>
           )}
+
+          {tab === "calendar" && <AcademicCalendarSection />}
 
           {tab === "attendance" && (
             <AttendanceMatrixSection
