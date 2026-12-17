@@ -7,11 +7,14 @@ import {
   Loader2,
   Plus,
   X,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "../users/AuthContext";
 import {
   createActivity,
   createProgram,
+  deleteActivity,
+  deleteProgram,
   fetchProgramsWithActivities,
   updateActivityProgress,
   type PeriodType,
@@ -106,6 +109,28 @@ export function ProgramsPage() {
       await loadData();
     } catch {
       setError("Gagal menambah kegiatan.");
+    }
+  };
+
+  const handleDeleteProgram = async (id: string, title: string) => {
+    if (!canManage) return;
+    if (!window.confirm(`Hapus program "${title}" beserta seluruh kegiatannya?`)) return;
+    try {
+      await deleteProgram(id);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menghapus program.");
+    }
+  };
+
+  const handleDeleteActivity = async (id: string, title: string) => {
+    if (!canManage) return;
+    if (!window.confirm(`Hapus kegiatan "${title}"?`)) return;
+    try {
+      await deleteActivity(id);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menghapus kegiatan.");
     }
   };
 
@@ -303,6 +328,16 @@ export function ProgramsPage() {
                       <span className="text-[11px] font-bold text-secondary">
                         {avgProgress}%
                       </span>
+                      {canManage && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteProgram(prog.id, prog.title)}
+                          title="Hapus program"
+                          className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                     <h2 className="text-sm font-bold text-primary font-heading mt-1.5">
                       {prog.title}
@@ -445,6 +480,18 @@ export function ProgramsPage() {
                               className="px-3 py-1.5 rounded-lg bg-primary text-white text-xs font-semibold"
                             >
                               Simpan
+                            </button>
+                          </div>
+                        )}
+                        {canManage && (
+                          <div className="pt-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteActivity(act.id, act.title)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Hapus Kegiatan</span>
                             </button>
                           </div>
                         )}

@@ -142,3 +142,15 @@ export async function updateActivityProgress(
 
   if (error) throw error;
 }
+
+export async function deleteProgram(id: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase belum dikonfigurasi.");
+  const { error } = await supabase.from("programs").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+export async function deleteActivity(id: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase belum dikonfigurasi.");
+  const { error } = await supabase.from("activities").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+}

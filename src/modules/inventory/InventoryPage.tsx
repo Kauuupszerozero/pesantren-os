@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, Boxes, Loader2, Plus, X } from "lucide-react";
+import { AlertCircle, Boxes, Loader2, Plus, Trash2, X } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../users/AuthContext";
 
@@ -109,6 +109,28 @@ export function InventoryPage() {
       borrower_name: borrowerName.trim(),
     });
     setBorrowerName("");
+    await loadData();
+  };
+
+  const handleDeleteAsset = async (asset: AssetRow) => {
+    if (!supabase || !canManage) return;
+    if (!window.confirm(`Hapus aset "${asset.name}" (${asset.asset_code})?`)) return;
+    const { error: delErr } = await supabase.from("assets").delete().eq("id", asset.id);
+    if (delErr) {
+      setError(delErr.message);
+      return;
+    }
+    await loadData();
+  };
+
+  const handleDeleteLoan = async (loan: LoanRow) => {
+    if (!supabase || !canManage) return;
+    if (!window.confirm(`Hapus catatan peminjaman "${loan.assets?.name ?? "-"}" oleh ${loan.borrower_name}?`)) return;
+    const { error: delErr } = await supabase.from("asset_loans").delete().eq("id", loan.id);
+    if (delErr) {
+      setError(delErr.message);
+      return;
+    }
     await loadData();
   };
 
@@ -249,20 +271,30 @@ export function InventoryPage() {
                     </div>
 
                     {canManage && (
-                      <select
-                        value={a.condition}
-                        onChange={(e) =>
-                          void handleConditionChange(
-                            a.id,
-                            e.target.value as AssetCondition
-                          )
-                        }
-                        className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-canvas font-semibold"
-                      >
-                        <option value="baik">Baik</option>
-                        <option value="rusak_ringan">Rusak Ringan</option>
-                        <option value="rusak_berat">Rusak Berat</option>
-                      </select>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <select
+                          value={a.condition}
+                          onChange={(e) =>
+                            void handleConditionChange(
+                              a.id,
+                              e.target.value as AssetCondition
+                            )
+                          }
+                          className="px-2.5 py-1 text-xs rounded-lg border border-slate-200 bg-canvas font-semibold"
+                        >
+                          <option value="baik">Baik</option>
+                          <option value="rusak_ringan">Rusak Ringan</option>
+                          <option value="rusak_berat">Rusak Berat</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteAsset(a)}
+                          title="Hapus aset"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 ))}
@@ -315,17 +347,29 @@ export function InventoryPage() {
                   <span>
                     <strong>{l.assets?.name ?? "-"}</strong> • {l.borrower_name}
                   </span>
-                  {l.status === "dipinjam" ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleReturnLoan(l.id)}
-                      className="px-2.5 py-1 rounded-lg bg-secondary/10 text-secondary font-semibold"
-                    >
-                      Kembalikan
-                    </button>
-                  ) : (
-                    <span className="text-slate-400">Dikembalikan</span>
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {l.status === "dipinjam" ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleReturnLoan(l.id)}
+                        className="px-2.5 py-1 rounded-lg bg-secondary/10 text-secondary font-semibold"
+                      >
+                        Kembalikan
+                      </button>
+                    ) : (
+                      <span className="text-slate-400">Dikembalikan</span>
+                    )}
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteLoan(l)}
+                        title="Hapus riwayat peminjaman"
+                        className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

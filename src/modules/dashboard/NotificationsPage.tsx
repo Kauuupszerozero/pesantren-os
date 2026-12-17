@@ -442,46 +442,68 @@ export function NotificationsPage() {
     setDetectingLoc(true);
     setStatusBanner(null);
 
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
-          const updated = await fetchTimingsForCoords(lat, lon);
-          setPrayer((prev) => ({
-            ...prev,
-            ...updated,
-            latitude: lat,
-            longitude: lon,
-            auto_sync_location: true,
-          }));
-          setStatusBanner({
-            type: "success",
-            text: `Lokasi terdeteksi (${updated.city_name}). Jadwal Adzan otomatis diperbarui sesuai Kemenag RI. Klik Simpan untuk menerapkan ke semua akun.`,
-          });
-        } catch (err) {
-          setStatusBanner({
-            type: "error",
-            text:
-              err instanceof Error
-                ? err.message
-                : "Gagal memperbarui waktu adzan dari lokasi.",
-          });
-        } finally {
-          setDetectingLoc(false);
-        }
-      },
-      (geoErr) => {
-        setDetectingLoc(false);
+    const applyPosition = async (pos: GeolocationPosition, viaFallback = false) => {
+      try {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const updated = await fetchTimingsForCoords(lat, lon);
+        setPrayer((prev) => ({
+          ...prev,
+          ...updated,
+          latitude: lat,
+          longitude: lon,
+          auto_sync_location: true,
+        }));
+        setStatusBanner({
+          type: "success",
+          text: `Lokasi terdeteksi (${updated.city_name}${viaFallback ? " • jaringan" : ""}). Jadwal Adzan otomatis diperbarui sesuai Kemenag RI. Klik Simpan untuk menerapkan ke semua akun.`,
+        });
+      } catch (err) {
         setStatusBanner({
           type: "error",
           text:
-            geoErr.code === 1
-              ? "Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan browser/HP."
-              : "Gagal mendeteksi koordinat GPS terkini. Coba lagi di area terbuka.",
+            err instanceof Error
+              ? err.message
+              : "Gagal memperbarui waktu adzan dari lokasi.",
         });
+      } finally {
+        setDetectingLoc(false);
+      }
+    };
+
+    const showGeoError = (geoErr: GeolocationPositionError) => {
+      setDetectingLoc(false);
+      const msg =
+        geoErr.code === 1
+          ? "Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan browser/HP."
+          : geoErr.code === 2
+            ? "Layanan lokasi HP tidak tersedia. Pastikan GPS/Lokasi di HP aktif."
+            : "Waktu tunggu habis saat mencari lokasi. Coba aktifkan lokasi akurat atau pindah ke dekat jendela.";
+      setStatusBanner({
+        type: "error",
+        text: `${msg} (kode ${geoErr.code})`,
+      });
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        void applyPosition(pos, false);
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      (geoErr) => {
+        if (geoErr.code === 1) {
+          showGeoError(geoErr);
+          return;
+        }
+        // Fallback ke lokasi jaringan/Wi-Fi jika GPS satelit gagal atau timeout
+        navigator.geolocation.getCurrentPosition(
+          (fallbackPos) => {
+            void applyPosition(fallbackPos, true);
+          },
+          showGeoError,
+          { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 }
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
     );
   };
 

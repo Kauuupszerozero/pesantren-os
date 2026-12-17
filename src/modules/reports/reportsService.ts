@@ -129,3 +129,9 @@ export async function createEvaluation(input: {
   });
   if (error) throw error;
 }
+
+export async function deleteEvaluation(id: string): Promise<void> {
+  if (!supabase) throw new Error("Supabase belum dikonfigurasi.");
+  const { error } = await supabase.from("evaluations").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+}

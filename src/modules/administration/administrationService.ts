@@ -170,3 +170,12 @@ export async function createLetterSignedUrl(
   }
   return data.signedUrl;
 }
+
+export async function deleteLetter(id: string, filePath?: string | null): Promise<void> {
+  if (!supabase) throw new Error("Supabase belum dikonfigurasi.");
+  if (filePath) {
+    await supabase.storage.from("pesantren-docs").remove([filePath]);
+  }
+  const { error } = await supabase.from("letters").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+}

@@ -213,3 +213,12 @@ export async function createReceiptSignedUrl(path: string): Promise<string> {
   }
   return data.signedUrl;
 }
+
+export async function deleteTransaction(id: string, receiptPath?: string | null): Promise<void> {
+  if (!supabase) throw new Error("Supabase belum dikonfigurasi.");
+  if (receiptPath) {
+    await supabase.storage.from("pesantren-docs").remove([receiptPath]);
+  }
+  const { error } = await supabase.from("transactions").delete().eq("id", id);
+  if (error) throw new Error(error.message);
+}

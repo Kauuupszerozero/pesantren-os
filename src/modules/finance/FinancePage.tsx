@@ -11,10 +11,12 @@ import {
   Printer,
   Wallet,
   X,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "../users/AuthContext";
 import {
   createReceiptSignedUrl,
+  deleteTransaction,
   createTransaction,
   fetchFinanceOverview,
   voidTransaction,
@@ -130,6 +132,17 @@ export function FinancePage() {
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDeleteTx = async (txId: string, desc: string, receiptPath?: string | null) => {
+    if (!canWrite) return;
+    if (!window.confirm(`Hapus permanen transaksi "${desc}"?`)) return;
+    try {
+      await deleteTransaction(txId, receiptPath);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menghapus transaksi.");
     }
   };
 
@@ -515,6 +528,19 @@ export function FinancePage() {
                   >
                     <Ban className="w-3 h-3" />
                     <span>Batalkan</span>
+                  </button>
+                )}
+
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleDeleteTx(tx.id, tx.description, tx.receiptPath)
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-semibold"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Hapus</span>
                   </button>
                 )}
               </div>

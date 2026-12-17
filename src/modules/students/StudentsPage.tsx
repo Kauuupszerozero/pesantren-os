@@ -9,6 +9,7 @@ import {
   Phone,
   Plus,
   Search,
+  Trash2,
   User,
   Users,
   X,
@@ -307,6 +308,29 @@ export function StudentsPage() {
     setNewPhotoPreview(null);
     setShowForm(false);
     setSubmitting(false);
+    await loadStudents();
+  };
+
+  const handleDeleteStudent = async (student: StudentRow) => {
+    if (!supabase || !canManage) return;
+    if (
+      !window.confirm(
+        `Hapus permanen data santri "${student.full_name}" (NIS: ${student.nis})? Tindakan ini tidak dapat dibatalkan.`
+      )
+    ) {
+      return;
+    }
+    if (student.photo_path) {
+      await supabase.storage.from("pesantren-media").remove([student.photo_path]);
+    }
+    const { error: delErr } = await supabase
+      .from("students")
+      .delete()
+      .eq("id", student.id);
+    if (delErr) {
+      setError(`Gagal menghapus santri: ${delErr.message}`);
+      return;
+    }
     await loadStudents();
   };
 
@@ -779,6 +803,17 @@ export function StudentsPage() {
                           className="hidden"
                         />
                       </label>
+                    )}
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteStudent(s)}
+                        title="Hapus data santri"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-xs font-semibold text-red-700"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Hapus</span>
+                      </button>
                     )}
                   </div>
 

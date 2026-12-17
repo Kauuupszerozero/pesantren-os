@@ -7,10 +7,12 @@ import {
   Plus,
   Printer,
   X,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "../users/AuthContext";
 import {
   createEvaluation,
+  deleteEvaluation,
   fetchPeriodReport,
   type PeriodReportSummary,
   type ReportPeriodMode,
@@ -52,6 +54,17 @@ export function ReportsPage() {
   const [score, setScore] = useState("85");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const handleDeleteEvaluation = async (id: string, name: string) => {
+    if (!canEvaluate) return;
+    if (!window.confirm(`Hapus evaluasi "${name}"?`)) return;
+    try {
+      await deleteEvaluation(id);
+      await loadReport();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menghapus evaluasi.");
+    }
+  };
 
   const loadReport = useCallback(async () => {
     setLoading(true);
@@ -386,9 +399,21 @@ export function ReportsPage() {
                         </p>
                       )}
                     </div>
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-secondary/10 text-secondary shrink-0">
-                      {ev.score}/100
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-secondary/10 text-secondary">
+                        {ev.score}/100
+                      </span>
+                      {canEvaluate && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteEvaluation(ev.id, ev.subjectName)}
+                          title="Hapus evaluasi"
+                          className="p-1 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>

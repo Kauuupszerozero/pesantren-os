@@ -8,6 +8,7 @@ import {
   Megaphone,
   Pin,
   Plus,
+  Trash2,
   Video,
   X,
 } from "lucide-react";
@@ -218,6 +219,23 @@ export function AnnouncementsPage() {
     resetForm();
     setShowForm(false);
     setSubmitting(false);
+    await loadData();
+  };
+
+  const handleDeleteAnnouncement = async (item: AnnouncementRow) => {
+    if (!supabase || !canManage) return;
+    if (!window.confirm(`Hapus permanen pengumuman "${item.title}"?`)) return;
+    if (item.media_path) {
+      await supabase.storage.from("pesantren-media").remove([item.media_path]);
+    }
+    const { error: delErr } = await supabase
+      .from("announcements")
+      .delete()
+      .eq("id", item.id);
+    if (delErr) {
+      setError(`Gagal menghapus pengumuman: ${delErr.message}`);
+      return;
+    }
     await loadData();
   };
 
@@ -472,10 +490,18 @@ export function AnnouncementsPage() {
                   <button
                     type="button"
                     onClick={() => void handleArchive(item.id)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-red-600"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-amber-600"
                   >
                     <Archive className="w-3.5 h-3.5" />
                     <span>Arsipkan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteAnnouncement(item)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:text-red-700"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus</span>
                   </button>
                 </div>
               )}

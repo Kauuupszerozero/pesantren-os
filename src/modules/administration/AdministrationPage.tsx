@@ -10,11 +10,13 @@ import {
   Printer,
   Search,
   X,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "../users/AuthContext";
 import {
   createLetter,
   createLetterSignedUrl,
+  deleteLetter,
   fetchLetters,
   updateLetterStatus,
   type LetterRecord,
@@ -101,6 +103,17 @@ export function AdministrationPage() {
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDeleteLetter = async (id: string, letterNo: string, filePath?: string | null) => {
+    if (!canApprove) return;
+    if (!window.confirm(`Hapus permanen surat "${letterNo}"?`)) return;
+    try {
+      await deleteLetter(id, filePath);
+      await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal menghapus surat.");
     }
   };
 
@@ -439,6 +452,19 @@ export function AdministrationPage() {
                   >
                     <Archive className="w-3.5 h-3.5" />
                     <span>Arsipkan</span>
+                  </button>
+                )}
+
+                {canApprove && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void handleDeleteLetter(item.id, item.letterNumber, item.filePath)
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus</span>
                   </button>
                 )}
               </div>

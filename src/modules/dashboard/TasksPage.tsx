@@ -6,6 +6,7 @@ import {
   Clock,
   Loader2,
   Plus,
+  Trash2,
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../users/AuthContext";
@@ -78,6 +79,17 @@ export function TasksPage() {
       await loadTasks();
     }
     setSubmitting(false);
+  };
+
+  const handleDeleteTask = async (task: TaskRow) => {
+    if (!supabase) return;
+    if (!window.confirm(`Hapus tugas "${task.title}"?`)) return;
+    const { error: delErr } = await supabase.from("tasks").delete().eq("id", task.id);
+    if (delErr) {
+      setError(delErr.message);
+      return;
+    }
+    await loadTasks();
   };
 
   const updateStatus = async (
@@ -210,6 +222,16 @@ export function TasksPage() {
                     className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-semibold"
                   >
                     Buka Lagi
+                  </button>
+                )}
+                {canCreate && (
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteTask(task)}
+                    title="Hapus tugas"
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                  >
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 )}
               </div>
