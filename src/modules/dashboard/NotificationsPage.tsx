@@ -582,6 +582,35 @@ export function NotificationsPage() {
     await loadAll();
   };
 
+  const deleteNotification = async (id: string) => {
+    if (!supabase || !user) return;
+    const { error } = await supabase
+      .from("notifications")
+      .delete()
+      .eq("id", id)
+      .eq("user_id", user.id);
+    if (error) {
+      setStatusBanner({ type: "error", text: "Gagal menghapus notifikasi: " + error.message });
+      return;
+    }
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const deleteAllNotifications = async () => {
+    if (!supabase || !user || items.length === 0) return;
+    if (!window.confirm("Hapus semua notifikasi di Kotak Masuk?")) return;
+    const { error } = await supabase
+      .from("notifications")
+      .delete()
+      .eq("user_id", user.id);
+    if (error) {
+      setStatusBanner({ type: "error", text: "Gagal menghapus semua notifikasi: " + error.message });
+      return;
+    }
+    setItems([]);
+    setStatusBanner({ type: "success", text: "Semua notifikasi berhasil dihapus." });
+  };
+
   const savePrayerSettings = async () => {
     if (!supabase || !canManage) return;
     setSavingPrayer(true);
@@ -840,15 +869,27 @@ export function NotificationsPage() {
           </p>
         </div>
 
-        {activeTab === "inbox" && unreadCount > 0 && (
-          <button
-            type="button"
-            onClick={() => void markAllRead()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-secondary/10 text-secondary text-xs font-semibold shrink-0"
-          >
-            <CheckCheck className="w-4 h-4" />
-            <span>Tandai Semua</span>
-          </button>
+        {activeTab === "inbox" && items.length > 0 && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={() => void markAllRead()}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-secondary/10 text-secondary text-xs font-semibold"
+              >
+                <CheckCheck className="w-4 h-4" />
+                <span>Tandai</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void deleteAllNotifications()}
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-red-50 text-red-600 text-xs font-semibold"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Hapus Semua</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -1018,16 +1059,26 @@ export function NotificationsPage() {
                       {new Date(item.created_at).toLocaleString("id-ID")}
                     </p>
                   </div>
-                  {!item.is_read && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!item.is_read && (
+                      <button
+                        type="button"
+                        onClick={() => void markAsRead(item.id)}
+                        aria-label="Tandai dibaca"
+                        className="p-2 rounded-lg bg-secondary/10 text-secondary"
+                      >
+                        <Check className="w-4 h-4" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => void markAsRead(item.id)}
-                      aria-label="Tandai dibaca"
-                      className="p-2 rounded-lg bg-secondary/10 text-secondary shrink-0"
+                      onClick={() => void deleteNotification(item.id)}
+                      aria-label="Hapus notifikasi"
+                      className="p-2 rounded-lg bg-red-50 text-red-600"
                     >
-                      <Check className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4" />
                     </button>
-                  )}
+                  </div>
                 </div>
               ))
             )}
