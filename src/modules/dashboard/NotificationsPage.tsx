@@ -31,6 +31,7 @@ import {
   type BuiltinSoundId,
   type NotificationSoundMode,
 } from "../../lib/notificationAudio";
+import { subscribeUserToWebPush, triggerBackgroundPush } from "../../lib/webPush";
 import { supabase } from "../../lib/supabase";
 import type { RoleCode } from "../../types/auth";
 import { useAuth } from "../users/AuthContext";
@@ -369,13 +370,20 @@ export function NotificationsPage() {
   }, [user, loadAll]);
 
   const requestDeviceNotif = async () => {
-    if (typeof window === "undefined" || !("Notification" in window)) return;
-    const perm = await Notification.requestPermission();
-    setNotifPermission(perm);
-    if (perm === "granted") {
+    if (!user) return;
+    const res = await subscribeUserToWebPush(user.id);
+    if (typeof window !== "undefined" && "Notification" in window) {
+      setNotifPermission(Notification.permission);
+    }
+    if (res.ok) {
       setStatusBanner({
         type: "success",
-        text: "Notifikasi perangkat berhasil diaktifkan.",
+        text: "Notifikasi popup latar belakang aktif! Popup tetap muncul meski APK ditutup.",
+      });
+    } else {
+      setStatusBanner({
+        type: "error",
+        text: res.error ?? "Gagal mengaktifkan notifikasi latar belakang.",
       });
     }
   };
@@ -717,6 +725,11 @@ export function NotificationsPage() {
         return;
       }
       sentCount = Number(rpcData ?? 0);
+      void triggerBackgroundPush({
+        title: payload.title,
+        message: payload.message,
+        targetRoles: payload.target_roles,
+      });
     }
 
     handleStopRuleSound();
@@ -768,9 +781,14 @@ export function NotificationsPage() {
     if (error) {
       setStatusBanner({ type: "error", text: error.message });
     } else {
+      void triggerBackgroundPush({
+        title: rule.title,
+        message: rule.message,
+        targetRoles: rule.target_roles,
+      });
       setStatusBanner({
         type: "success",
-        text: `Notifikasi "${rule.title}" berikut suara khususnya berhasil dikirim ke ${data ?? 0} akun terpilih.`,
+        text: `Notifikasi "${rule.title}" berhasil dikirim ke ${data ?? 0} akun terpilih (termasuk popup latar belakang).`,
       });
       await loadAll();
     }
