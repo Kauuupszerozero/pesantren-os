@@ -240,20 +240,13 @@ export function DashboardPage() {
   return (
     <div className="space-y-4">
       <section className="relative overflow-hidden bg-gradient-to-br from-primary via-[#16314F] to-[#0E2036] text-white rounded-2xl p-5 shadow-sm">
-        {/* Ornamen Bintang Islami Halus */}
-        <svg
+        {/* Ornamen Logo Resmi PESANTREN OS */}
+        <img
+          src="/icons/icon-splash.svg"
+          alt=""
           aria-hidden="true"
-          viewBox="0 0 200 200"
-          className="pointer-events-none absolute -right-6 top-1/2 -translate-y-1/2 w-40 h-40 opacity-25 text-accent"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3.5"
-        >
-          <rect x="46" y="46" width="108" height="108" />
-          <rect x="46" y="46" width="108" height="108" transform="rotate(45 100 100)" />
-          <rect x="62" y="62" width="76" height="76" strokeWidth="2" />
-          <rect x="62" y="62" width="76" height="76" transform="rotate(45 100 100)" strokeWidth="2" />
-        </svg>
+          className="pointer-events-none select-none absolute -right-4 top-1/2 -translate-y-1/2 w-36 h-36 sm:w-44 sm:h-44 opacity-20 object-contain"
+        />
 
         <div className="relative flex items-start justify-between gap-3">
           <div className="flex items-center gap-3.5 min-w-0">

@@ -1202,17 +1202,55 @@ export function NotificationsPage() {
 
       {activeTab === "schedule" && (
         <div className="space-y-4">
-          <div className="bg-gradient-to-br from-primary to-[#0E2036] text-white rounded-2xl p-4 shadow-sm space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-accent/15 flex items-center justify-center shrink-0">
-                  <Moon className="w-5 h-5 text-accent" />
+          <div className="relative overflow-hidden bg-gradient-to-br from-primary via-[#16314F] to-[#0E2036] text-white rounded-2xl p-4 shadow-md space-y-3.5">
+            {/* Ornamen Kisi Islami Emas Halus */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 360 180"
+              preserveAspectRatio="xMidYMid slice"
+              className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.14] text-accent"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.2"
+            >
+              <g transform="translate(300,20)">
+                <rect x="-34" y="-34" width="68" height="68" />
+                <rect x="-34" y="-34" width="68" height="68" transform="rotate(45)" />
+                <rect x="-22" y="-22" width="44" height="44" />
+                <rect x="-22" y="-22" width="44" height="44" transform="rotate(45)" />
+                <circle r="10" />
+              </g>
+              <g transform="translate(348,88)">
+                <rect x="-34" y="-34" width="68" height="68" />
+                <rect x="-34" y="-34" width="68" height="68" transform="rotate(45)" />
+                <rect x="-22" y="-22" width="44" height="44" />
+                <rect x="-22" y="-22" width="44" height="44" transform="rotate(45)" />
+              </g>
+              <g transform="translate(26,158)">
+                <rect x="-36" y="-36" width="72" height="72" />
+                <rect x="-36" y="-36" width="72" height="72" transform="rotate(45)" />
+                <rect x="-24" y="-24" width="48" height="48" />
+                <rect x="-24" y="-24" width="48" height="48" transform="rotate(45)" />
+                <circle r="10" />
+              </g>
+              <g transform="translate(92,188)">
+                <rect x="-28" y="-28" width="56" height="56" />
+                <rect x="-28" y="-28" width="56" height="56" transform="rotate(45)" />
+              </g>
+            </svg>
+            <div className="relative flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-accent/15 border border-accent/25 flex items-center justify-center shrink-0">
+                  <svg viewBox="0 0 24 24" className="w-6 h-6 text-accent" fill="currentColor" aria-hidden="true">
+                    <path d="M12.5 3.2c-4.2.3-7.5 3.8-7.5 8.1 0 4.5 3.6 8.1 8.1 8.1 3.1 0 5.8-1.7 7.1-4.3a6.5 6.5 0 0 1-1.9.3c-3.7 0-6.7-3-6.7-6.7 0-2.2 1.1-4.1 2.7-5.3a8.2 8.2 0 0 0-1.8-.2Z" />
+                    <path d="M15.8 7.5c.9.9 1.6 1.8 1.6 3.1v1.4h-3.2v-1.4c0-1.3.7-2.2 1.6-3.1Z" opacity=".9" />
+                  </svg>
                 </div>
                 <div>
                   <h2 className="text-sm font-bold font-heading">
                     Jadwal Adzan Hari Ini ({prayer.city_name})
                   </h2>
-                  <p className="text-xs text-accent">
+                  <p className="text-xs text-accent mt-0.5">
                     Menuju {nextPrayerInfo.name} • {nextPrayerInfo.time} WIB (
                     {formatDiff(nextPrayerInfo.diff)} lagi)
                   </p>
@@ -1220,7 +1258,7 @@ export function NotificationsPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-5 gap-1.5">
+            <div className="relative grid grid-cols-5 gap-1.5">
               {prayerList.map((p) => {
                 const isNext = p.name === nextPrayerInfo.name;
                 return (
@@ -1228,7 +1266,7 @@ export function NotificationsPage() {
                     key={p.name}
                     className={`rounded-xl py-2.5 px-1 text-center border transition ${
                       isNext
-                        ? "bg-secondary border-accent text-white shadow-sm"
+                        ? "bg-secondary border-accent text-white shadow-[0_0_14px_rgba(214,174,85,0.45)] ring-1 ring-accent/70"
                         : "bg-white/5 border-white/10 text-slate-200"
                     }`}
                   >
@@ -1241,10 +1279,10 @@ export function NotificationsPage() {
               })}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-[11px] text-emerald-200">
+            <div className="relative flex flex-wrap items-center justify-center sm:justify-between gap-2 pt-0.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/10 text-[11px] text-emerald-200">
                 <Bell className="w-3 h-3" />
-                Pengingat: {prayer.lead_minutes} mnt sebelum (notif biasa)
+                Pengingat: {prayer.lead_minutes} mnt sebelum
               </span>
               {prayer.auto_sync_location && (
                 <span className="inline-flex items-center gap-1 text-[11px] text-accent">
