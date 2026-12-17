@@ -11,12 +11,55 @@ export type BuiltinSoundId =
   | "default"
   | "bell_soft";
 
+export type NotificationSoundMode = "tone" | "adzan" | "custom";
+
+export type TonePresetId =
+  | "chime_lembut"
+  | "lonceng_akademik"
+  | "ping_modern"
+  | "peringatan_tegas"
+  | "silent";
+
 export interface AdzanPreset {
   id: BuiltinSoundId;
   label: string;
   desc: string;
   url: string | null;
 }
+
+export interface TonePreset {
+  id: TonePresetId;
+  label: string;
+  desc: string;
+}
+
+export const TONE_PRESETS: TonePreset[] = [
+  {
+    id: "chime_lembut",
+    label: "Chime Lembut",
+    desc: "Nada hangat untuk pengumuman & SPP",
+  },
+  {
+    id: "lonceng_akademik",
+    label: "Lonceng Akademik",
+    desc: "Nada jernih untuk jadwal kegiatan & kajian",
+  },
+  {
+    id: "ping_modern",
+    label: "Ping Modern",
+    desc: "Nada singkat profesional untuk info cepat",
+  },
+  {
+    id: "peringatan_tegas",
+    label: "Peringatan Tegas",
+    desc: "Tiga nada beruntun untuk info penting/mendesak",
+  },
+  {
+    id: "silent",
+    label: "Senyap (Tanpa Suara)",
+    desc: "Hanya tampilkan notifikasi di layar",
+  },
+];
 
 export const ADZAN_PRESETS: AdzanPreset[] = [
   {
@@ -67,8 +110,8 @@ export function stopActiveAudio() {
   }
 }
 
-export function playGentleReminderTone() {
-  if (typeof window === "undefined") return;
+export function playTonePreset(presetId: string | null | undefined): void {
+  if (presetId === "silent" || typeof window === "undefined") return;
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext })
@@ -77,24 +120,54 @@ export function playGentleReminderTone() {
 
   try {
     const ctx = new AudioCtx();
-    const playNote = (freq: number, start: number, duration: number) => {
+    const playNote = (
+      freq: number,
+      start: number,
+      duration: number,
+      gainVal: number,
+      wave: OscillatorType = "sine"
+    ) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = "sine";
+      osc.type = wave;
       osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
       gain.gain.setValueAtTime(0.001, ctx.currentTime + start);
-      gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(gainVal, ctx.currentTime + start + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + start + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(ctx.currentTime + start);
       osc.stop(ctx.currentTime + start + duration);
     };
-    playNote(523.25, 0, 0.25);
-    playNote(659.25, 0.18, 0.35);
+
+    switch (presetId) {
+      case "lonceng_akademik":
+        playNote(880, 0, 0.35, 0.16, "triangle");
+        playNote(1174.66, 0.22, 0.55, 0.18, "triangle");
+        break;
+      case "ping_modern":
+        playNote(740, 0, 0.18, 0.15, "sine");
+        playNote(1046.5, 0.12, 0.28, 0.16, "sine");
+        break;
+      case "peringatan_tegas":
+        playNote(660, 0, 0.18, 0.2, "square");
+        playNote(660, 0.24, 0.18, 0.2, "square");
+        playNote(880, 0.48, 0.35, 0.22, "triangle");
+        break;
+      case "chime_lembut":
+      default:
+        playNote(523.25, 0, 0.3, 0.16, "sine");
+        playNote(659.25, 0.18, 0.4, 0.16, "sine");
+        playNote(783.99, 0.38, 0.55, 0.14, "sine");
+        break;
+    }
   } catch {
     // Abaikan jika browser memblokir autoplay audio
   }
+}
+
+export function playGentleReminderTone() {
+  playTonePreset("ping_modern");
 }
 
 export function resolveAdzanPreset(soundId: string | null | undefined): AdzanPreset {
@@ -103,32 +176,69 @@ export function resolveAdzanPreset(soundId: string | null | undefined): AdzanPre
   return ADZAN_PRESETS[0];
 }
 
+export function getSoundDisplayLabel(
+  soundMode: string | null | undefined,
+  soundPreset: string | null | undefined,
+  customSoundPath: string | null | undefined
+): string {
+  if (soundMode === "custom" && customSoundPath) {
+    return `Audio: ${customSoundPath.split("/").pop()}`;
+  }
+  if (soundMode === "adzan" || soundMode === "builtin") {
+    return resolveAdzanPreset(soundPreset).label;
+  }
+  const tone = TONE_PRESETS.find((t) => t.id === soundPreset);
+  return tone ? `Nada: ${tone.label}` : "Nada: Chime Lembut";
+}
+
 export async function playConfiguredSound(params: {
   soundMode: "builtin" | "custom";
   builtinSound: BuiltinSoundId;
   customSoundPath: string | null;
   onEnded?: () => void;
 }): Promise<boolean> {
+  return playRuleOrNotificationSound({
+    soundMode: params.soundMode === "custom" ? "custom" : "adzan",
+    soundPreset: params.builtinSound,
+    customSoundPath: params.customSoundPath,
+    onEnded: params.onEnded,
+  });
+}
+
+export async function playRuleOrNotificationSound(params: {
+  soundMode: string | null | undefined;
+  soundPreset: string | null | undefined;
+  customSoundPath: string | null | undefined;
+  onEnded?: () => void;
+}): Promise<boolean> {
   stopActiveAudio();
 
-  if (params.soundMode === "builtin" && params.builtinSound === "silent") {
+  const mode = params.soundMode ?? "tone";
+  const preset = params.soundPreset ?? "chime_lembut";
+
+  if (preset === "silent") {
+    params.onEnded?.();
+    return false;
+  }
+
+  if (mode === "tone") {
+    playTonePreset(preset);
     params.onEnded?.();
     return false;
   }
 
   let audioUrl: string | null = null;
-
-  if (params.soundMode === "custom" && params.customSoundPath && supabase) {
+  if (mode === "custom" && params.customSoundPath && supabase) {
     const { data } = await supabase.storage
       .from("pesantren-media")
       .createSignedUrl(params.customSoundPath, 3600);
     audioUrl = data?.signedUrl ?? null;
-  } else {
-    audioUrl = resolveAdzanPreset(params.builtinSound).url;
+  } else if (mode === "adzan" || mode === "builtin") {
+    audioUrl = resolveAdzanPreset(preset).url;
   }
 
   if (!audioUrl) {
-    playGentleReminderTone();
+    playTonePreset("chime_lembut");
     params.onEnded?.();
     return false;
   }
@@ -144,7 +254,7 @@ export async function playConfiguredSound(params: {
     return true;
   } catch {
     activeAudio = null;
-    playGentleReminderTone();
+    playTonePreset("chime_lembut");
     params.onEnded?.();
     return false;
   }

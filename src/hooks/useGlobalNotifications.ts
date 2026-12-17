@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import {
   playConfiguredSound,
   playGentleReminderTone,
+  playRuleOrNotificationSound,
   stopActiveAudio,
   type BuiltinSoundId,
+  type NotificationSoundMode,
 } from "../lib/notificationAudio";
 import { supabase } from "../lib/supabase";
 import type { RoleCode } from "../types/auth";
@@ -33,6 +35,9 @@ interface RuleRow {
   lead_minutes: number;
   target_roles: RoleCode[];
   is_active: boolean;
+  sound_mode: NotificationSoundMode;
+  sound_preset: string;
+  custom_sound_path: string | null;
 }
 
 export interface LiveAlertBanner {
@@ -68,7 +73,9 @@ export function useGlobalNotifications() {
         .maybeSingle(),
       supabase
         .from("notification_rules")
-        .select("id, title, message, schedule_time, lead_minutes, target_roles, is_active")
+        .select(
+          "id, title, message, schedule_time, lead_minutes, target_roles, is_active, sound_mode, sound_preset, custom_sound_path"
+        )
         .eq("is_active", true),
       supabase
         .from("notifications")
@@ -86,7 +93,6 @@ export function useGlobalNotifications() {
     void loadConfig();
   }, [loadConfig]);
 
-  // Realtime sync ke semua akun
   useEffect(() => {
     if (!supabase || !user) return;
 
@@ -117,23 +123,25 @@ export function useGlobalNotifications() {
           filter: `user_id=eq.${user.id}`,
         },
         async (payload) => {
-          const row = payload.new as { title?: string; message?: string };
+          const row = payload.new as {
+            title?: string;
+            message?: string;
+            sound_mode?: string;
+            sound_preset?: string;
+            custom_sound_path?: string | null;
+          };
           setUnreadCount((c) => c + 1);
 
-          let startedAudio = false;
-          if (prayer) {
-            startedAudio = await playConfiguredSound({
-              soundMode: prayer.sound_mode ?? "builtin",
-              builtinSound: prayer.builtin_sound ?? "makkah",
-              customSoundPath: prayer.custom_sound_path ?? null,
-              onEnded: () =>
-                setLiveAlert((prev) =>
-                  prev ? { ...prev, isPlayingAudio: false } : null
-                ),
-            });
-          } else {
-            playGentleReminderTone();
-          }
+          // Putar suara khusus milik notifikasi tersebut (bukan suara adzan!)
+          const startedAudio = await playRuleOrNotificationSound({
+            soundMode: row.sound_mode ?? "tone",
+            soundPreset: row.sound_preset ?? "chime_lembut",
+            customSoundPath: row.custom_sound_path ?? null,
+            onEnded: () =>
+              setLiveAlert((prev) =>
+                prev ? { ...prev, isPlayingAudio: false } : null
+              ),
+          });
 
           const title = row.title ?? "Notifikasi Baru";
           const message = row.message ?? "";
@@ -156,9 +164,8 @@ export function useGlobalNotifications() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [user, prayer, loadConfig]);
+  }, [user, loadConfig]);
 
-  // Penjadwal adzan & kegiatan tiap 30 detik
   useEffect(() => {
     if (!user) return;
 
@@ -180,7 +187,7 @@ export function useGlobalNotifications() {
           const adzanMins = parseHHMM(slot.time);
           if (adzanMins === null) continue;
 
-          // 1. Pengingat X menit sebelum adzan -> notifikasi biasa (bukan suara adzan)
+          // Pengingat sebelum adzan -> notifikasi biasa (bukan suara adzan)
           if (prayer.lead_minutes > 0) {
             const preMins = (adzanMins - prayer.lead_minutes + 1440) % 1440;
             if (currentMinutes === preMins) {
@@ -205,7 +212,7 @@ export function useGlobalNotifications() {
             }
           }
 
-          // 2. Tepat waktu adzan -> putar suara adzan asli
+          // Tepat waktu adzan -> putar suara adzan asli
           if (currentMinutes === adzanMins) {
             const exactKey = `pesantrenos_exact_${todayKey}_${slot.key}`;
             if (!localStorage.getItem(exactKey)) {
@@ -237,7 +244,7 @@ export function useGlobalNotifications() {
         }
       }
 
-      // 3. Pengingat kegiatan kustom
+      // Pengingat kegiatan kustom -> putar suara khusus milik aturan tersebut
       for (const rule of rules) {
         if (!rule.is_active || !hasRole(rule.target_roles)) continue;
         const mins = parseHHMM(rule.schedule_time);
@@ -247,7 +254,15 @@ export function useGlobalNotifications() {
           const ruleKey = `pesantrenos_rule_${todayKey}_${rule.id}`;
           if (!localStorage.getItem(ruleKey)) {
             localStorage.setItem(ruleKey, "1");
-            playGentleReminderTone();
+            const startedAudio = await playRuleOrNotificationSound({
+              soundMode: rule.sound_mode ?? "tone",
+              soundPreset: rule.sound_preset ?? "chime_lembut",
+              customSoundPath: rule.custom_sound_path ?? null,
+              onEnded: () =>
+                setLiveAlert((prev) =>
+                  prev ? { ...prev, isPlayingAudio: false } : null
+                ),
+            });
             const title =
               rule.lead_minutes > 0
                 ? `Pengingat (${rule.lead_minutes} mnt lagi): ${rule.title}`
@@ -255,7 +270,7 @@ export function useGlobalNotifications() {
             setLiveAlert({
               title,
               message: rule.message,
-              isPlayingAudio: false,
+              isPlayingAudio: startedAudio,
             });
             if (
               typeof window !== "undefined" &&

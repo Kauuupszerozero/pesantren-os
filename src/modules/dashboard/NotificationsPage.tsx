@@ -23,9 +23,13 @@ import {
 } from "lucide-react";
 import {
   ADZAN_PRESETS,
+  TONE_PRESETS,
+  getSoundDisplayLabel,
   playConfiguredSound,
+  playRuleOrNotificationSound,
   stopActiveAudio,
   type BuiltinSoundId,
+  type NotificationSoundMode,
 } from "../../lib/notificationAudio";
 import { supabase } from "../../lib/supabase";
 import type { RoleCode } from "../../types/auth";
@@ -50,6 +54,9 @@ interface NotificationRule {
   lead_minutes: number;
   target_roles: RoleCode[];
   is_active: boolean;
+  sound_mode: NotificationSoundMode;
+  sound_preset: string;
+  custom_sound_path: string | null;
   created_at: string;
 }
 
@@ -191,6 +198,7 @@ export function NotificationsPage() {
       : "unsupported"
   );
 
+  // State modal aturan notifikasi kustom
   const [showRuleModal, setShowRuleModal] = useState(false);
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [ruleTitle, setRuleTitle] = useState("");
@@ -201,6 +209,14 @@ export function NotificationsPage() {
   const [ruleTargetRoles, setRuleTargetRoles] = useState<RoleCode[]>(
     STAFF_AND_LEADERSHIP_ROLES
   );
+  const [ruleSoundMode, setRuleSoundMode] =
+    useState<NotificationSoundMode>("tone");
+  const [ruleSoundPreset, setRuleSoundPreset] = useState<string>("chime_lembut");
+  const [ruleCustomSoundPath, setRuleCustomSoundPath] = useState<string | null>(
+    null
+  );
+  const [uploadingRuleAudio, setUploadingRuleAudio] = useState(false);
+  const [isPlayingRulePreview, setIsPlayingRulePreview] = useState(false);
   const [savingRule, setSavingRule] = useState(false);
   const [broadcastingId, setBroadcastingId] = useState<string | null>(null);
   const [nowDate, setNowDate] = useState(() => new Date());
@@ -320,7 +336,6 @@ export function NotificationsPage() {
     void loadAll();
   }, [loadAll]);
 
-  // Sinkronisasi realtime halaman notifikasi
   useEffect(() => {
     if (!supabase || !user) return;
     const ch = supabase
@@ -439,7 +454,7 @@ export function NotificationsPage() {
     setStatusBanner(null);
 
     const ext = file.name.split(".").pop()?.toLowerCase() || "mp3";
-    const filePath = `notifications/custom-sound-${Date.now()}.${ext}`;
+    const filePath = `notifications/adzan-custom-${Date.now()}.${ext}`;
 
     const { error } = await supabase.storage
       .from("pesantren-media")
@@ -462,8 +477,44 @@ export function NotificationsPage() {
     }));
     setStatusBanner({
       type: "success",
-      text: "Audio kustom berhasil diunggah. Klik Simpan Lokasi, Adzan & Suara untuk menerapkannya ke semua akun.",
+      text: "Audio adzan kustom berhasil diunggah. Klik Simpan Lokasi, Adzan & Suara untuk menerapkannya ke semua akun.",
     });
+  };
+
+  const handleUploadRuleSound = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file || !supabase || !canManage) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      setStatusBanner({
+        type: "error",
+        text: "Ukuran file audio maksimal 5 MB.",
+      });
+      return;
+    }
+
+    setUploadingRuleAudio(true);
+    const ext = file.name.split(".").pop()?.toLowerCase() || "mp3";
+    const filePath = `notifications/rule-sound-${Date.now()}.${ext}`;
+
+    const { error } = await supabase.storage
+      .from("pesantren-media")
+      .upload(filePath, file, { upsert: true });
+
+    setUploadingRuleAudio(false);
+
+    if (error) {
+      setStatusBanner({
+        type: "error",
+        text: `Gagal mengunggah audio aturan: ${error.message}`,
+      });
+      return;
+    }
+
+    setRuleSoundMode("custom");
+    setRuleCustomSoundPath(filePath);
   };
 
   const handleTestSound = async (overridePreset?: BuiltinSoundId) => {
@@ -482,6 +533,29 @@ export function NotificationsPage() {
   const handleStopSound = () => {
     stopActiveAudio();
     setIsPlayingPreview(false);
+  };
+
+  const handleTestRuleSound = async (
+    overrideMode?: NotificationSoundMode,
+    overridePreset?: string
+  ) => {
+    const mode = overrideMode ?? ruleSoundMode;
+    const preset = overridePreset ?? ruleSoundPreset;
+    setIsPlayingRulePreview(mode !== "tone" && preset !== "silent");
+    const ok = await playRuleOrNotificationSound({
+      soundMode: mode,
+      soundPreset: preset,
+      customSoundPath: ruleCustomSoundPath,
+      onEnded: () => setIsPlayingRulePreview(false),
+    });
+    if (!ok) {
+      setIsPlayingRulePreview(false);
+    }
+  };
+
+  const handleStopRuleSound = () => {
+    stopActiveAudio();
+    setIsPlayingRulePreview(false);
   };
 
   const markAsRead = async (id: string) => {
@@ -529,7 +603,7 @@ export function NotificationsPage() {
     } else {
       setStatusBanner({
         type: "success",
-        text: "Jadwal Adzan, lokasi, dan suara notifikasi berhasil disimpan & langsung tersinkron ke semua akun.",
+        text: "Jadwal Adzan, lokasi, dan suara adzan berhasil disimpan & langsung tersinkron ke semua akun.",
       });
       await loadAll();
     }
@@ -543,6 +617,9 @@ export function NotificationsPage() {
     setRuleTime("18:20");
     setRuleLeadMinutes(15);
     setRuleTargetRoles(STAFF_AND_LEADERSHIP_ROLES);
+    setRuleSoundMode("tone");
+    setRuleSoundPreset("lonceng_akademik");
+    setRuleCustomSoundPath(null);
     setShowRuleModal(true);
   };
 
@@ -554,6 +631,9 @@ export function NotificationsPage() {
     setRuleTime(rule.schedule_time ?? "");
     setRuleLeadMinutes(rule.lead_minutes);
     setRuleTargetRoles(rule.target_roles);
+    setRuleSoundMode(rule.sound_mode ?? "tone");
+    setRuleSoundPreset(rule.sound_preset ?? "chime_lembut");
+    setRuleCustomSoundPath(rule.custom_sound_path ?? null);
     setShowRuleModal(true);
   };
 
@@ -590,6 +670,9 @@ export function NotificationsPage() {
       schedule_time: ruleTime.trim() || null,
       lead_minutes: Math.max(0, Number(ruleLeadMinutes) || 0),
       target_roles: ruleTargetRoles,
+      sound_mode: ruleSoundMode,
+      sound_preset: ruleSoundPreset,
+      custom_sound_path: ruleCustomSoundPath,
       updated_at: new Date().toISOString(),
     };
 
@@ -623,6 +706,9 @@ export function NotificationsPage() {
           p_title: payload.title,
           p_message: payload.message,
           p_target_roles: payload.target_roles,
+          p_sound_mode: payload.sound_mode,
+          p_sound_preset: payload.sound_preset,
+          p_custom_sound_path: payload.custom_sound_path,
         }
       );
       if (rpcErr) {
@@ -633,13 +719,14 @@ export function NotificationsPage() {
       sentCount = Number(rpcData ?? 0);
     }
 
+    handleStopRuleSound();
     setSavingRule(false);
     setShowRuleModal(false);
     setStatusBanner({
       type: "success",
       text: sendImmediately
-        ? `Aturan disimpan & notifikasi berikut suaranya dikirim ke ${sentCount} akun.`
-        : "Aturan notifikasi kustom berhasil disimpan.",
+        ? `Aturan disimpan & notifikasi berikut suara khususnya dikirim ke ${sentCount} akun.`
+        : "Aturan notifikasi kustom berikut suara khususnya berhasil disimpan.",
     });
     await loadAll();
   };
@@ -672,6 +759,9 @@ export function NotificationsPage() {
         p_title: rule.title,
         p_message: rule.message,
         p_target_roles: rule.target_roles,
+        p_sound_mode: rule.sound_mode ?? "tone",
+        p_sound_preset: rule.sound_preset ?? "chime_lembut",
+        p_custom_sound_path: rule.custom_sound_path ?? null,
       }
     );
     setBroadcastingId(null);
@@ -680,7 +770,7 @@ export function NotificationsPage() {
     } else {
       setStatusBanner({
         type: "success",
-        text: `Notifikasi "${rule.title}" berikut suaranya berhasil dikirim ke ${data ?? 0} akun terpilih.`,
+        text: `Notifikasi "${rule.title}" berikut suara khususnya berhasil dikirim ke ${data ?? 0} akun terpilih.`,
       });
       await loadAll();
     }
@@ -1050,7 +1140,7 @@ export function NotificationsPage() {
               <div className="flex items-center gap-2">
                 <Moon className="w-4 h-4 text-primary" />
                 <h2 className="text-sm font-bold text-primary font-heading">
-                  Lokasi Akurat, Jadwal Adzan & Suara
+                  Lokasi Akurat, Jadwal Adzan & Suara Adzan
                 </h2>
               </div>
               <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
@@ -1180,7 +1270,7 @@ export function NotificationsPage() {
                 <div className="flex items-center gap-1.5">
                   <Volume2 className="w-4 h-4 text-primary" />
                   <span className="text-xs font-bold text-primary">
-                    Suara Adzan & Notifikasi (Admin IT & Pimpinan)
+                    Suara Adzan (Khusus Saat Waktu Sholat Tiba)
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -1205,12 +1295,6 @@ export function NotificationsPage() {
                   )}
                 </div>
               </div>
-
-              <p className="text-[11px] text-slate-500 leading-relaxed">
-                Suara adzan asli berbunyi tepat saat waktu adzan tiba & saat
-                mengirim notifikasi siaran. Pengingat sebelum adzan (mis.{" "}
-                {prayer.lead_minutes} mnt) hanya mengirim notifikasi biasa.
-              </p>
 
               <div className="grid grid-cols-2 gap-1.5">
                 <button
@@ -1345,7 +1429,7 @@ export function NotificationsPage() {
                   Aturan Notifikasi Kustom & Kegiatan
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Atur target akun, jadwal, dan menit pengingat sebelum kegiatan.
+                  Setiap aturan dapat memiliki suara notifikasi khusus sendiri.
                 </p>
               </div>
               <button
@@ -1361,6 +1445,11 @@ export function NotificationsPage() {
             <div className="divide-y divide-slate-100">
               {rules.map((rule) => {
                 const meta = CATEGORY_META[rule.category] ?? CATEGORY_META.custom;
+                const soundLabel = getSoundDisplayLabel(
+                  rule.sound_mode,
+                  rule.sound_preset,
+                  rule.custom_sound_path
+                );
                 return (
                   <div
                     key={rule.id}
@@ -1408,6 +1497,10 @@ export function NotificationsPage() {
                         {rule.lead_minutes > 0
                           ? `${rule.lead_minutes} mnt sebelum`
                           : "Tepat waktu"}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-semibold">
+                        <Volume2 className="w-3 h-3" />
+                        {soundLabel}
                       </span>
                     </div>
 
@@ -1461,6 +1554,7 @@ export function NotificationsPage() {
         </div>
       )}
 
+      {/* MODAL BUAT / UBAH ATURAN NOTIFIKASI */}
       {showRuleModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-surface w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl border border-slate-200 p-5 space-y-4 max-h-[90vh] overflow-y-auto">
@@ -1472,7 +1566,10 @@ export function NotificationsPage() {
               </h3>
               <button
                 type="button"
-                onClick={() => setShowRuleModal(false)}
+                onClick={() => {
+                  handleStopRuleSound();
+                  setShowRuleModal(false);
+                }}
                 className="p-1.5 rounded-lg bg-slate-100 text-slate-500"
               >
                 <X className="w-4 h-4" />
@@ -1570,6 +1667,155 @@ export function NotificationsPage() {
                   }
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
                 />
+              </div>
+
+              {/* KUSTOMISASI SUARA KHUSUS PER ATURAN */}
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-primary">
+                    <Volume2 className="w-3.5 h-3.5 text-secondary" />
+                    <span>Suara Notifikasi Khusus</span>
+                  </span>
+                  {isPlayingRulePreview ? (
+                    <button
+                      type="button"
+                      onClick={handleStopRuleSound}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-600 text-white text-[11px] font-semibold"
+                    >
+                      <Square className="w-3 h-3" />
+                      <span>Hentikan</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleTestRuleSound()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-white text-[11px] font-semibold"
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      <span>Tes Suara</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRuleSoundMode("tone");
+                      if (!TONE_PRESETS.some((t) => t.id === ruleSoundPreset)) {
+                        setRuleSoundPreset("chime_lembut");
+                      }
+                    }}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${
+                      ruleSoundMode === "tone"
+                        ? "bg-secondary text-white border-secondary"
+                        : "bg-white text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    Nada Bawaan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRuleSoundMode("adzan");
+                      if (!ADZAN_PRESETS.some((a) => a.id === ruleSoundPreset)) {
+                        setRuleSoundPreset("makkah");
+                      }
+                    }}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${
+                      ruleSoundMode === "adzan"
+                        ? "bg-secondary text-white border-secondary"
+                        : "bg-white text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    Suara Adzan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRuleSoundMode("custom")}
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${
+                      ruleSoundMode === "custom"
+                        ? "bg-secondary text-white border-secondary"
+                        : "bg-white text-slate-600 border-slate-200"
+                    }`}
+                  >
+                    Unggah Audio
+                  </button>
+                </div>
+
+                {ruleSoundMode === "tone" && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {TONE_PRESETS.map((tone) => {
+                      const active = ruleSoundPreset === tone.id;
+                      return (
+                        <button
+                          key={tone.id}
+                          type="button"
+                          onClick={() => {
+                            setRuleSoundPreset(tone.id);
+                            void handleTestRuleSound("tone", tone.id);
+                          }}
+                          className={`text-left p-2 rounded-lg border transition ${
+                            active
+                              ? "bg-emerald-50 border-secondary text-primary"
+                              : "bg-white border-slate-200 text-slate-700"
+                          }`}
+                        >
+                          <p className="text-[11px] font-bold">{tone.label}</p>
+                          <p className="text-[10px] text-slate-500">
+                            {tone.desc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {ruleSoundMode === "adzan" && (
+                  <select
+                    value={ruleSoundPreset}
+                    onChange={(e) => {
+                      setRuleSoundPreset(e.target.value);
+                      void handleTestRuleSound("adzan", e.target.value);
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:border-secondary"
+                  >
+                    {ADZAN_PRESETS.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                {ruleSoundMode === "custom" && (
+                  <div className="space-y-1.5">
+                    <label className="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-lg border border-dashed border-secondary bg-white text-secondary text-[11px] font-semibold cursor-pointer hover:bg-emerald-50/40">
+                      {uploadingRuleAudio ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {uploadingRuleAudio
+                          ? "Mengunggah audio..."
+                          : "Pilih File Audio (.mp3, .wav, .ogg — Maks 5 MB)"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        disabled={uploadingRuleAudio}
+                        onChange={(e) => void handleUploadRuleSound(e)}
+                        className="hidden"
+                      />
+                    </label>
+                    {ruleCustomSoundPath && (
+                      <p className="text-[10px] text-emerald-700 font-medium">
+                        Audio terpilih: {ruleCustomSoundPath.split("/").pop()}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div>
