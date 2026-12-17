@@ -42,6 +42,7 @@ interface NotificationRow {
   message: string;
   is_read: boolean;
   created_at: string;
+  expires_at?: string | null;
 }
 
 type RuleCategory = "kegiatan" | "spp" | "pengumuman" | "adzan" | "custom";
@@ -58,6 +59,7 @@ interface NotificationRule {
   sound_mode: NotificationSoundMode;
   sound_preset: string;
   custom_sound_path: string | null;
+  auto_delete_minutes?: number | null;
   created_at: string;
 }
 
@@ -146,6 +148,22 @@ function cleanTiming(val: string | undefined, fallback: string): string {
   return m ? m[1] : fallback;
 }
 
+function formatAutoDeleteLabel(minutes: number | null | undefined): string | null {
+  if (!minutes || minutes <= 0) return null;
+  if (minutes % 1440 === 0) return `${minutes / 1440} hari`;
+  if (minutes % 60 === 0) return `${minutes / 60} jam`;
+  return `${minutes} mnt`;
+}
+
+function formatRemainingTime(expiresAt: string, now: Date): string | null {
+  const diffMs = new Date(expiresAt).getTime() - now.getTime();
+  if (diffMs <= 0) return null;
+  const mins = Math.ceil(diffMs / 60000);
+  if (mins >= 1440) return `${Math.ceil(mins / 1440)} hari lagi`;
+  if (mins >= 60) return `${Math.floor(mins / 60)} jam ${mins % 60} mnt lagi`;
+  return `${mins} mnt lagi`;
+}
+
 function formatDiff(minutes: number): string {
   if (minutes <= 0) return "Sekarang";
   const h = Math.floor(minutes / 60);
@@ -207,6 +225,7 @@ export function NotificationsPage() {
   const [ruleCategory, setRuleCategory] = useState<RuleCategory>("kegiatan");
   const [ruleTime, setRuleTime] = useState("18:20");
   const [ruleLeadMinutes, setRuleLeadMinutes] = useState(15);
+  const [ruleAutoDeleteMinutes, setRuleAutoDeleteMinutes] = useState<number>(0);
   const [ruleTargetRoles, setRuleTargetRoles] = useState<RoleCode[]>(
     STAFF_AND_LEADERSHIP_ROLES
   );
@@ -283,10 +302,11 @@ export function NotificationsPage() {
   const loadAll = useCallback(async () => {
     if (!supabase || !user) return;
     setLoading(true);
+    await supabase.rpc("cleanup_expired_notifications");
     const [notifRes, rulesRes, prayerRes] = await Promise.all([
       supabase
         .from("notifications")
-        .select("id, title, message, is_read, created_at")
+        .select("id, title, message, is_read, created_at, expires_at")
         .eq("user_id", user.id)
         .order("created_at", { ascending: false }),
       supabase
@@ -300,7 +320,12 @@ export function NotificationsPage() {
         .maybeSingle(),
     ]);
 
-    setItems((notifRes.data as NotificationRow[]) ?? []);
+    const nowMs = Date.now();
+    setItems(
+      ((notifRes.data as NotificationRow[]) ?? []).filter(
+        (n) => !n.expires_at || new Date(n.expires_at).getTime() > nowMs
+      )
+    );
     if (rulesRes.data) {
       setRules(rulesRes.data as NotificationRule[]);
     }
@@ -351,6 +376,22 @@ export function NotificationsPage() {
         },
         () => {
           void loadAll();
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "notifications",
+        },
+        (payload) => {
+          const oldId = (payload.old as { id?: string } | undefined)?.id;
+          if (oldId) {
+            setItems((prev) => prev.filter((row) => row.id !== oldId));
+          } else {
+            void loadAll();
+          }
         }
       )
       .on(
@@ -596,6 +637,40 @@ export function NotificationsPage() {
     setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const retractNotificationAll = async (item: NotificationRow) => {
+    if (!supabase || !canManage) return;
+    if (
+      !window.confirm(
+        `Tarik & hapus notifikasi "${item.title}" dari SEMUA akun (termasuk Staff & Wali Santri)?`
+      )
+    ) {
+      return;
+    }
+    const { data, error } = await supabase.rpc(
+      "retract_notification_all_users",
+      {
+        p_title: item.title,
+        p_message: item.message,
+      }
+    );
+    if (error) {
+      setStatusBanner({
+        type: "error",
+        text: "Gagal menarik notifikasi: " + error.message,
+      });
+      return;
+    }
+    setItems((prev) =>
+      prev.filter(
+        (row) => !(row.title === item.title && row.message === item.message)
+      )
+    );
+    setStatusBanner({
+      type: "success",
+      text: `Notifikasi berhasil ditarik dari ${data ?? 0} kotak masuk.`,
+    });
+  };
+
   const deleteAllNotifications = async () => {
     if (!supabase || !user || items.length === 0) return;
     if (!window.confirm("Hapus semua notifikasi di Kotak Masuk?")) return;
@@ -653,6 +728,7 @@ export function NotificationsPage() {
     setRuleCategory("kegiatan");
     setRuleTime("18:20");
     setRuleLeadMinutes(15);
+    setRuleAutoDeleteMinutes(0);
     setRuleTargetRoles(STAFF_AND_LEADERSHIP_ROLES);
     setRuleSoundMode("tone");
     setRuleSoundPreset("lonceng_akademik");
@@ -667,6 +743,7 @@ export function NotificationsPage() {
     setRuleCategory(rule.category);
     setRuleTime(rule.schedule_time ?? "");
     setRuleLeadMinutes(rule.lead_minutes);
+    setRuleAutoDeleteMinutes(rule.auto_delete_minutes ?? 0);
     setRuleTargetRoles(rule.target_roles);
     setRuleSoundMode(rule.sound_mode ?? "tone");
     setRuleSoundPreset(rule.sound_preset ?? "chime_lembut");
@@ -710,6 +787,7 @@ export function NotificationsPage() {
       sound_mode: ruleSoundMode,
       sound_preset: ruleSoundPreset,
       custom_sound_path: ruleCustomSoundPath,
+      auto_delete_minutes: ruleAutoDeleteMinutes > 0 ? ruleAutoDeleteMinutes : null,
       updated_at: new Date().toISOString(),
     };
 
@@ -746,6 +824,7 @@ export function NotificationsPage() {
           p_sound_mode: payload.sound_mode,
           p_sound_preset: payload.sound_preset,
           p_custom_sound_path: payload.custom_sound_path,
+          p_auto_delete_minutes: payload.auto_delete_minutes,
         }
       );
       if (rpcErr) {
@@ -804,6 +883,7 @@ export function NotificationsPage() {
         p_sound_mode: rule.sound_mode ?? "tone",
         p_sound_preset: rule.sound_preset ?? "chime_lembut",
         p_custom_sound_path: rule.custom_sound_path ?? null,
+        p_auto_delete_minutes: rule.auto_delete_minutes ?? null,
       }
     );
     setBroadcastingId(null);
@@ -822,6 +902,22 @@ export function NotificationsPage() {
       await loadAll();
     }
   };
+
+  useEffect(() => {
+    const expiredFound = items.some(
+      (n) => n.expires_at && new Date(n.expires_at).getTime() <= nowDate.getTime()
+    );
+    if (expiredFound) {
+      setItems((prev) =>
+        prev.filter(
+          (n) => !n.expires_at || new Date(n.expires_at).getTime() > nowDate.getTime()
+        )
+      );
+      if (supabase) {
+        void supabase.rpc("cleanup_expired_notifications");
+      }
+    }
+  }, [nowDate, items]);
 
   const unreadCount = items.filter((i) => !i.is_read).length;
 
@@ -1055,9 +1151,14 @@ export function NotificationsPage() {
                     <p className="text-xs text-slate-600 leading-relaxed">
                       {item.message}
                     </p>
-                    <p className="text-[11px] text-slate-400">
-                      {new Date(item.created_at).toLocaleString("id-ID")}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                      <span>{new Date(item.created_at).toLocaleString("id-ID")}</span>
+                      {item.expires_at && formatRemainingTime(item.expires_at, nowDate) && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-medium text-[10px]">
+                          Auto-hapus: {formatRemainingTime(item.expires_at, nowDate)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {!item.is_read && (
@@ -1073,11 +1174,24 @@ export function NotificationsPage() {
                     <button
                       type="button"
                       onClick={() => void deleteNotification(item.id)}
-                      aria-label="Hapus notifikasi"
+                      aria-label="Hapus dari akun saya"
+                      title="Hapus dari akun saya"
                       className="p-2 rounded-lg bg-red-50 text-red-600"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => void retractNotificationAll(item)}
+                        aria-label="Tarik dari semua akun"
+                        title="Tarik dari semua akun"
+                        className="px-2 py-1.5 rounded-lg bg-primary text-white text-[10px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Users className="w-3.5 h-3.5" />
+                        <span>Semua</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               ))
@@ -1571,6 +1685,12 @@ export function NotificationsPage() {
                         <Volume2 className="w-3 h-3" />
                         {soundLabel}
                       </span>
+                      {formatAutoDeleteLabel(rule.auto_delete_minutes) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 font-semibold">
+                          <Clock className="w-3 h-3" />
+                          Auto-hapus: {formatAutoDeleteLabel(rule.auto_delete_minutes)}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-1">
@@ -1736,6 +1856,53 @@ export function NotificationsPage() {
                   }
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
                 />
+              </div>
+
+              {/* TIMER HAPUS OTOMATIS */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Timer Hapus Otomatis (Menit)
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                  {[
+                    { m: 0, label: "Permanen" },
+                    { m: 15, label: "15 mnt" },
+                    { m: 60, label: "1 jam" },
+                    { m: 360, label: "6 jam" },
+                    { m: 1440, label: "1 hari" },
+                    { m: 4320, label: "3 hari" },
+                    { m: 10080, label: "7 hari" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.m}
+                      type="button"
+                      onClick={() => setRuleAutoDeleteMinutes(opt.m)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                        ruleAutoDeleteMinutes === opt.m
+                          ? "bg-rose-600 text-white border-rose-600"
+                          : "bg-slate-50 text-slate-600 border-slate-200"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  max={43200}
+                  value={ruleAutoDeleteMinutes}
+                  onChange={(e) =>
+                    setRuleAutoDeleteMinutes(Math.max(0, Number(e.target.value) || 0))
+                  }
+                  placeholder="0 = permanen (tidak dihapus otomatis)"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-secondary"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  {ruleAutoDeleteMinutes > 0
+                    ? `Notifikasi akan terhapus otomatis setelah ${formatAutoDeleteLabel(ruleAutoDeleteMinutes)}.`
+                    : "Diisi 0 berarti notifikasi tersimpan permanen sampai dihapus manual."}
+                </p>
               </div>
 
               {/* KUSTOMISASI SUARA KHUSUS PER ATURAN */}
