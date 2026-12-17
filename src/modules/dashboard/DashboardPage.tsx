@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
+  Scale,
+  Moon,
+  BookOpen,
+  Award,
   ArrowRight,
   Bell,
   CheckCircle2,
@@ -26,6 +30,70 @@ interface WaliChildPaymentSummary {
   studentPhotoUrl: string | null;
   paidMonths: number[];
   unpaidOtherCount: number;
+  totalPoints: number;
+}
+
+interface NextPrayerMini {
+  name: string;
+  time: string;
+  city: string;
+}
+
+function getPointStatusMeta(points: number): { label: string; className: string } {
+  if (points <= 0) {
+    return {
+      label: "Bersih",
+      className: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    };
+  }
+  if (points < 25) {
+    return {
+      label: "Pembinaan Ringan",
+      className: "bg-amber-50 text-amber-700 border-amber-200",
+    };
+  }
+  if (points < 50) {
+    return {
+      label: "SP 1",
+      className: "bg-orange-50 text-orange-700 border-orange-200",
+    };
+  }
+  if (points < 75) {
+    return {
+      label: "Panggil Wali",
+      className: "bg-rose-50 text-rose-700 border-rose-200",
+    };
+  }
+  return {
+    label: "SK Peringatan Keras",
+    className: "bg-red-100 text-red-800 border-red-300",
+  };
+}
+
+function computeNextPrayer(row: {
+  city_name?: string;
+  subuh?: string;
+  dzuhur?: string;
+  ashar?: string;
+  maghrib?: string;
+  isya?: string;
+}): NextPrayerMini {
+  const now = new Date();
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  const list = [
+    { name: "Subuh", time: row.subuh ?? "04:32" },
+    { name: "Dzuhur", time: row.dzuhur ?? "11:55" },
+    { name: "Ashar", time: row.ashar ?? "15:18" },
+    { name: "Maghrib", time: row.maghrib ?? "18:02" },
+    { name: "Isya", time: row.isya ?? "19:16" },
+  ];
+  for (const item of list) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(item.time.trim());
+    if (m && Number(m[1]) * 60 + Number(m[2]) >= nowMins) {
+      return { ...item, city: row.city_name ?? "Sukabumi" };
+    }
+  }
+  return { name: "Subuh", time: list[0].time, city: row.city_name ?? "Sukabumi" };
 }
 
 const ACADEMIC_SLOTS = [
@@ -76,7 +144,9 @@ export function DashboardPage() {
     studentPhotoUrl: null,
     paidMonths: [],
     unpaidOtherCount: 0,
+    totalPoints: 0,
   });
+  const [nextPrayer, setNextPrayer] = useState<NextPrayerMini | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,6 +160,17 @@ export function DashboardPage() {
       const data = await fetchDashboardSummary(canViewAdminMetrics);
       setSummary(data);
 
+      if (supabase) {
+        const { data: prayerData } = await supabase
+          .from("prayer_schedule_settings")
+          .select("city_name, subuh, dzuhur, ashar, maghrib, isya")
+          .eq("id", "default")
+          .maybeSingle();
+        if (prayerData) {
+          setNextPrayer(computeNextPrayer(prayerData));
+        }
+      }
+
       if (isWaliOnly && supabase) {
         const { data: stdData } = await supabase
           .from("students")
@@ -98,7 +179,7 @@ export function DashboardPage() {
 
         const child = stdData?.[0];
         if (child) {
-          const [mRes, oRes] = await Promise.all([
+          const [mRes, oRes, ptRes] = await Promise.all([
             supabase
               .from("student_monthly_payments")
               .select("year, month, is_paid")
@@ -109,7 +190,15 @@ export function DashboardPage() {
               .select("id")
               .eq("student_id", child.id)
               .eq("is_paid", false),
+            supabase
+              .from("student_point_records")
+              .select("points")
+              .eq("student_id", child.id),
           ]);
+          const totalPoints = (ptRes.data ?? []).reduce(
+            (acc, row) => acc + Number(row.points ?? 0),
+            0
+          );
 
           let studentPhotoUrl: string | null = null;
           if (child.photo_path) {
@@ -123,6 +212,7 @@ export function DashboardPage() {
             studentPhotoUrl,
             paidMonths: (mRes.data ?? []).filter((r) => (r.year === currentYear && r.month >= 7) || (r.year === currentYear + 1 && r.month <= 6)).map((r) => r.month),
             unpaidOtherCount: (oRes.data ?? []).length,
+            totalPoints,
           });
         } else {
           setWaliSummary({
@@ -130,6 +220,7 @@ export function DashboardPage() {
             studentPhotoUrl: null,
             paidMonths: [],
             unpaidOtherCount: 0,
+            totalPoints: 0,
           });
         }
       }
@@ -148,49 +239,85 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-4">
-      <section className="bg-primary text-white rounded-2xl p-5 flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <Link
-            to="/profil"
-            className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/25 text-white font-bold text-base flex items-center justify-center overflow-hidden shrink-0"
-            title="Lihat / ubah foto profil"
-          >
-            {profile?.photoUrl ? (
-              <img
-                src={profile.photoUrl}
-                alt={displayName}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <span>{displayName.trim().slice(0, 2).toUpperCase()}</span>
-            )}
-          </Link>
-          <div className="min-w-0">
-          <p className="text-xs uppercase tracking-wider text-accent font-semibold">
-            M01 • Dashboard Terpadu
-          </p>
-          <h1 className="text-xl font-bold mt-1 font-heading truncate">
-            Assalamu&apos;alaikum, {displayName}
-          </h1>
-          <p className="text-xs text-slate-200 mt-1.5">
-            Peran:{" "}
-            <span className="font-semibold text-white">
-              {roles.length > 0
-                ? roles.map((r) => r.roleName).join(", ")
-                : "Belum ditetapkan"}
-            </span>
-          </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadData()}
-          disabled={loading}
-          aria-label="Muat ulang dashboard"
-          className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition shrink-0"
+      <section className="relative overflow-hidden bg-gradient-to-br from-primary via-[#16314F] to-[#0E2036] text-white rounded-2xl p-5 shadow-sm">
+        {/* Ornamen Bintang Islami Halus */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 200 200"
+          className="pointer-events-none absolute -right-6 top-1/2 -translate-y-1/2 w-40 h-40 opacity-25 text-accent"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3.5"
         >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-        </button>
+          <rect x="46" y="46" width="108" height="108" />
+          <rect x="46" y="46" width="108" height="108" transform="rotate(45 100 100)" />
+          <rect x="62" y="62" width="76" height="76" strokeWidth="2" />
+          <rect x="62" y="62" width="76" height="76" transform="rotate(45 100 100)" strokeWidth="2" />
+        </svg>
+
+        <div className="relative flex items-start justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <Link
+              to="/profil"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/25 text-white font-bold text-base flex items-center justify-center overflow-hidden shrink-0"
+              title="Lihat / ubah foto profil"
+            >
+              {profile?.photoUrl ? (
+                <img
+                  src={profile.photoUrl}
+                  alt={displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span>{displayName.trim().slice(0, 2).toUpperCase()}</span>
+              )}
+            </Link>
+            <div className="min-w-0">
+              <p className="text-[11px] uppercase tracking-wider text-accent font-semibold">
+                {isWaliOnly ? "M01 • Dashboard Orang Tua" : "M01 • Dashboard Terpadu"}
+              </p>
+              <h1 className="text-lg sm:text-xl font-bold mt-0.5 font-heading truncate">
+                Assalamu&apos;alaikum, {displayName}
+              </h1>
+              <p className="text-xs text-slate-200 mt-1">
+                {isWaliOnly ? (
+                  "Pantau perkembangan anak & informasi pondok"
+                ) : (
+                  <>
+                    Peran:{" "}
+                    <span className="font-semibold text-white">
+                      {roles.length > 0
+                        ? roles.map((r) => r.roleName).join(", ")
+                        : "Belum ditetapkan"}
+                    </span>
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            disabled={loading}
+            aria-label="Muat ulang dashboard"
+            className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+
+        {nextPrayer && (
+          <Link
+            to="/notifikasi"
+            className="relative mt-3.5 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] text-slate-100 transition"
+          >
+            <Moon className="w-3.5 h-3.5 text-accent shrink-0" />
+            <span>
+              Menuju <strong className="text-accent">{nextPrayer.name}</strong> •{" "}
+              {nextPrayer.time} WIB ({nextPrayer.city})
+            </span>
+          </Link>
+        )}
       </section>
 
       {error && (
@@ -213,62 +340,124 @@ export function DashboardPage() {
         </div>
       ) : isWaliOnly ? (
         <>
-          {/* Ringkasan Khusus Akun Orang Tua (Tanpa Tugas & Pengguna Aktif) */}
-          <section className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Ringkasan Khusus Akun Orang Tua (Sesuai Preview) */}
+          <section className="grid grid-cols-2 gap-3">
             <Link
               to="/modul/santri"
-              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition"
+              className="bg-surface rounded-2xl border border-secondary/70 p-4 hover:border-secondary transition flex flex-col justify-between"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-500 font-medium">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 font-medium">
                   Data Santri / Anak
                 </span>
-                <GraduationCap className="w-4 h-4 text-primary" />
+                <GraduationCap className="w-4 h-4 text-primary shrink-0" />
               </div>
               <p className="text-base font-bold text-primary font-heading mt-2 truncate">
                 {waliSummary.studentName ?? "Belum Tertaut"}
               </p>
-              <p className="text-[11px] text-secondary font-medium mt-1">
-                Lihat profil & asrama
+              <p className="text-[11px] text-secondary font-semibold mt-1.5">
+                Lihat profil &amp; asrama
               </p>
             </Link>
 
             <Link
-              to="/modul/pembayaran"
-              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition"
+              to="/modul/tata-tertib"
+              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition flex flex-col justify-between"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-500 font-medium">
-                  Pembayaran TA {currentYear}/{currentYear + 1}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 font-medium">
+                  Poin Santri
                 </span>
-                <CreditCard className="w-4 h-4 text-secondary" />
+                <Award className="w-4 h-4 text-primary shrink-0" />
               </div>
-              <p className="text-2xl font-bold text-primary font-heading mt-2">
-                {waliSummary.paidMonths.length}/12
+              <p className="text-base font-bold text-primary font-heading mt-2">
+                {waliSummary.totalPoints} Poin
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">
+              <div className="mt-1.5 flex items-center justify-between gap-1">
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${getPointStatusMeta(waliSummary.totalPoints).className}`}
+                >
+                  {getPointStatusMeta(waliSummary.totalPoints).label}
+                </span>
+                <span className="text-[11px] text-secondary font-semibold">
+                  Rincian →
+                </span>
+              </div>
+            </Link>
+
+            <Link
+              to="/modul/pembayaran"
+              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition flex flex-col justify-between"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 font-medium">
+                  Pembayaran SPP
+                </span>
+                <CreditCard className="w-4 h-4 text-primary shrink-0" />
+              </div>
+              <p className="text-sm font-bold text-primary font-heading mt-2">
+                {waliSummary.paidMonths.includes(12)
+                  ? "Status: Lunas"
+                  : `${waliSummary.paidMonths.length}/12 Lunas`}
+              </p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
                 {waliSummary.unpaidOtherCount > 0
-                  ? `${waliSummary.unpaidOtherCount} tagihan lain belum lunas`
-                  : "Bulan lunas tercatat"}
+                  ? `${waliSummary.unpaidOtherCount} tagihan lain`
+                  : `TA ${currentYear}/${currentYear + 1}`}
+              </p>
+              <p className="text-[11px] text-secondary font-semibold mt-1.5">
+                Riwayat &amp; Bayar →
               </p>
             </Link>
 
             <Link
               to="/notifikasi"
-              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition"
+              className="bg-surface rounded-2xl border border-slate-200 p-4 hover:border-secondary transition flex flex-col justify-between"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-500 font-medium">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500 font-medium">
                   Notifikasi
                 </span>
-                <Bell className="w-4 h-4 text-accent-dark" />
+                <Bell className="w-4 h-4 text-primary shrink-0" />
               </div>
-              <p className="text-2xl font-bold text-primary font-heading mt-2">
-                {summary?.unreadNotificationsCount ?? 0}
+              <p className="text-sm font-bold text-primary font-heading mt-2">
+                {summary?.unreadNotificationsCount ?? 0} Baru
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">Belum dibaca</p>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Akademik &amp; Pengumuman
+              </p>
+              <p className="text-[11px] text-secondary font-semibold mt-1.5">
+                Buka Pesan →
+              </p>
             </Link>
           </section>
+
+          {/* Kartu Unggulan: Adab, SK & Tata Tertib */}
+          <section>
+            <Link
+              to="/modul/tata-tertib"
+              className="block bg-surface rounded-2xl border border-slate-200 overflow-hidden hover:border-accent transition shadow-xs"
+            >
+              <div className="h-1 bg-gradient-to-r from-primary via-secondary to-accent" />
+              <div className="p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <BookOpen className="w-4 h-4 text-primary shrink-0" />
+                    <h2 className="text-sm font-bold text-primary font-heading truncate">
+                      Adab, SK &amp; Tata Tertib
+                    </h2>
+                  </div>
+                  <Scale className="w-5 h-5 text-primary shrink-0" />
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Panduan adab, peraturan umum, dan SK Pimpinan pondok
+                </p>
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-secondary to-accent text-white text-xs font-semibold">
+                  <span>Lihat Poin &amp; Aturan</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
+              </div>
+            </Link>          </section>
 
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-3">
@@ -527,6 +716,34 @@ export function DashboardPage() {
             </section>
           )}
         </>
+      )}
+
+      {!isWaliOnly && (
+        <section>
+          <Link
+            to="/modul/tata-tertib"
+            className="block bg-surface rounded-2xl border border-slate-200 overflow-hidden hover:border-accent transition shadow-xs"
+          >
+            <div className="h-1 bg-gradient-to-r from-primary via-secondary to-accent" />
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-primary shrink-0" />
+                  <h2 className="text-sm font-bold text-primary font-heading truncate">
+                    Adab, SK &amp; Tata Tertib
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-600">
+                  Panduan adab, SK Pimpinan, sistem poin, dan rekap otomatis santri.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-r from-secondary to-accent text-white text-[11px] font-semibold shrink-0">
+                <span>Buka</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+          </Link>
+        </section>
       )}
     </div>
   );
