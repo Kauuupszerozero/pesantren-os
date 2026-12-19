@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../users/AuthContext";
+import { StudentIdCard } from "./StudentIdCard";
 
 type StudentStatus = "aktif" | "cuti" | "lulus" | "keluar";
 
@@ -885,6 +886,32 @@ export function StudentsPage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Kartu Santri Digital (Depan/Belakang + Desain Editable) */}
+            <StudentIdCard
+              canManage={canManage}
+              student={{
+                id: selectedStudent.id,
+                nis: selectedStudent.nis,
+                full_name: selectedStudent.full_name,
+                class_name: selectedStudent.class_name,
+                dormitory_room: selectedStudent.dormitory_room,
+                address: selectedStudent.address,
+                origin_city: selectedStudent.origin_city,
+                entry_year: selectedStudent.entry_year,
+                status: selectedStudent.status,
+                photoUrl:
+                  selectedStudent.photo_path && photoUrls[selectedStudent.photo_path]
+                    ? photoUrls[selectedStudent.photo_path]
+                    : null,
+                guardianName:
+                  selectedStudent.student_guardians?.[0]?.guardians?.full_name ?? null,
+                guardianRelation:
+                  selectedStudent.student_guardians?.[0]?.relationship ?? null,
+                guardianPhone:
+                  selectedStudent.student_guardians?.[0]?.guardians?.phone ?? null,
+              }}
+            />
 
             {/* Aksi Foto & Edit Biodata (Admin/Pengurus) */}
             {canManage && (
