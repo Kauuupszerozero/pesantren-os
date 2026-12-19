@@ -126,7 +126,45 @@ export function StudentQrVerifyPage() {
         return;
       }
       if (!std) {
-        setError(`Data santri dengan NIS "${decodedNis}" tidak ditemukan.`);
+        // Fallback aman lewat RPC SECURITY DEFINER untuk perangkat yang belum login (scan Google Lens / HP lain)
+        const { data: pubData, error: pubErr } = await supabase.rpc(
+          "get_public_student_verification",
+          { p_nis: decodedNis }
+        );
+        if (pubErr || !pubData || !pubData.student) {
+          setError(`Data santri dengan NIS "${decodedNis}" tidak ditemukan.`);
+          setLoading(false);
+          return;
+        }
+        const pub = pubData as {
+          student: VerifyStudent;
+          points: PointRecord[];
+          rules: GeneralRule[];
+          today_att: AttendanceLog[];
+          card_design?: Record<string, unknown> | null;
+        };
+        if (pub.card_design) {
+          try {
+            localStorage.setItem(
+              "pesantren_os_student_id_card_design_v2",
+              JSON.stringify(pub.card_design)
+            );
+          } catch {
+            // Abaikan
+          }
+        }
+        setStudent(pub.student);
+        setPoints(pub.points ?? []);
+        setRules(pub.rules ?? []);
+        setTodayAtt(pub.today_att ?? []);
+        if (pub.student.photo_path) {
+          const { data: signed } = await supabase.storage
+            .from("pesantren-media")
+            .createSignedUrl(pub.student.photo_path, 3600);
+          setPhotoUrl(signed?.signedUrl ?? null);
+        } else {
+          setPhotoUrl(null);
+        }
         setLoading(false);
         return;
       }
