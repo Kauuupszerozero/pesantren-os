@@ -33,7 +33,39 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
   const lastScanRef = useRef<{ nis: string; ts: number }>({ nis: "", ts: 0 });
 
   const [mode, setMode] = useState<"absen" | "profil">("absen");
-  const [activityType, setActivityType] = useState("Presensi QR Harian");
+  const [activityOptions, setActivityOptions] = useState<string[]>([
+    "Sholat Subuh",
+    "Sholat Dzuhur",
+    "Sholat Ashar",
+    "Sholat Maghrib",
+    "Sholat Isya",
+    "Halaqah / Mengaji",
+    "Kelas Pagi",
+  ]);
+  const [activityType, setActivityType] = useState("Sholat Subuh");
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void supabase
+      .from("app_shared_settings")
+      .select("value")
+      .eq("key", "daily_attendance_habits")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active || !data || !Array.isArray(data.value)) return;
+        const list = data.value.filter(
+          (x): x is string => typeof x === "string" && x.trim().length > 0
+        );
+        if (list.length > 0) {
+          setActivityOptions(list);
+          setActivityType((prev) => (list.includes(prev) ? prev : list[0]));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [manualInput, setManualInput] = useState("");
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -204,17 +236,7 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
               onChange={(e) => setActivityType(e.target.value)}
               className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white font-semibold text-primary"
             >
-              {[
-                "Presensi QR Harian",
-                "Sholat Subuh",
-                "Sholat Dzuhur",
-                "Sholat Ashar",
-                "Sholat Maghrib",
-                "Sholat Isya",
-                "Halaqah / Mengaji",
-                "Kelas Pagi",
-                "Gerbang Keluar/Masuk",
-              ].map((opt) => (
+              {activityOptions.map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
                 </option>

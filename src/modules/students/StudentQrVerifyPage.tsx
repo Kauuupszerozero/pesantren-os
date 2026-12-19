@@ -93,8 +93,9 @@ export function StudentQrVerifyPage() {
   const [points, setPoints] = useState<PointRecord[]>([]);
   const [rules, setRules] = useState<GeneralRule[]>([]);
   const [todayAtt, setTodayAtt] = useState<AttendanceLog[]>([]);
+  const [activityOptions, setActivityOptions] = useState<string[]>(ACTIVITY_OPTIONS);
   const [activityType, setActivityType] = useState<string>(
-    searchParams.get("kegiatan") || "Presensi QR Harian"
+    searchParams.get("kegiatan") || "Sholat Subuh"
   );
   const [loading, setLoading] = useState(true);
   const [savingAtt, setSavingAtt] = useState(false);
@@ -174,6 +175,37 @@ export function StudentQrVerifyPage() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+  // Sinkronkan daftar kegiatan dengan matriks kehadiran M07 Pendidikan Akademik
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void supabase
+      .from("app_shared_settings")
+      .select("value")
+      .eq("key", "daily_attendance_habits")
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active || !data || !Array.isArray(data.value)) return;
+        const list = data.value.filter(
+          (x): x is string => typeof x === "string" && x.trim().length > 0
+        );
+        if (list.length > 0) {
+          setActivityOptions(list);
+          const fromParam = searchParams.get("kegiatan");
+          setActivityType((prev) =>
+            fromParam && list.includes(fromParam)
+              ? fromParam
+              : list.includes(prev)
+                ? prev
+                : list[0]
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchParams]);
+
 
   const recordAttendance = useCallback(
     async (status: "hadir" | "izin" | "sakit" | "alpha") => {
@@ -314,7 +346,7 @@ export function StudentQrVerifyPage() {
                   onChange={(e) => setActivityType(e.target.value)}
                   className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white font-semibold text-primary"
                 >
-                  {ACTIVITY_OPTIONS.map((opt) => (
+                  {activityOptions.map((opt) => (
                     <option key={opt} value={opt}>
                       {opt}
                     </option>
