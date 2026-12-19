@@ -112,6 +112,14 @@ export function AppRoutes() {
     <AuthProvider>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route
+          path="/verifikasi-santri/:nis"
+          element={
+            <div className="min-h-screen bg-canvas p-4 pb-10">
+              <StudentQrVerifyPage />
+            </div>
+          }
+        />
 
         <Route
           element={
@@ -242,7 +250,6 @@ export function AppRoutes() {
             }
           />
           <Route path="/modul/santri" element={<StudentsPage />} />
-          <Route path="/verifikasi-santri/:nis" element={<StudentQrVerifyPage />} />
           <Route path="/modul/tata-tertib" element={<RulesPage />} />
           <Route
             path="/modul/pembayaran"

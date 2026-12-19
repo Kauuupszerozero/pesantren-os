@@ -31,6 +31,7 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
   const { user } = useAuth();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastScanRef = useRef<{ nis: string; ts: number }>({ nis: "", ts: 0 });
+  const decodedRef = useRef<(raw: string) => Promise<void>>(async () => {});
 
   const [mode, setMode] = useState<"absen" | "profil">("absen");
   const [activityOptions, setActivityOptions] = useState<string[]>([
@@ -128,12 +129,15 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
     });
   };
 
+  decodedRef.current = handleDecoded;
+
   useEffect(() => {
     let stream: MediaStream | null = null;
     let rafId = 0;
     let active = true;
 
     const startCamera = async () => {
+      setCameraError(null);
       try {
         if (!navigator.mediaDevices?.getUserMedia) {
           setCameraError("Kamera tidak didukung di perangkat ini. Gunakan input/scanner USB di bawah.");
@@ -166,7 +170,7 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
           try {
             const codes = await detector.detect(videoRef.current);
             if (codes[0]?.rawValue) {
-              void handleDecoded(codes[0].rawValue);
+              void decodedRef.current(codes[0].rawValue);
             }
           } catch {
             // Abaikan frame yang belum terbaca
@@ -174,8 +178,14 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
           rafId = window.requestAnimationFrame(() => void tick());
         };
         rafId = window.requestAnimationFrame(() => void tick());
-      } catch {
-        setCameraError("Izin kamera ditolak atau tidak tersedia. Gunakan input/scanner USB di bawah.");
+      } catch (err) {
+        const errName = err instanceof Error ? err.name : "";
+        if (errName === "AbortError" || !active) return;
+        if (errName === "NotAllowedError" || errName === "PermissionDeniedError") {
+          setCameraError("Izin kamera ditolak di pengaturan HP/browser. Aktifkan izin Kamera untuk aplikasi ini.");
+        } else {
+          setCameraError("Kamera tidak dapat dibuka. Gunakan input/scanner USB di bawah.");
+        }
       }
     };
 
@@ -185,7 +195,7 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
       window.cancelAnimationFrame(rafId);
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [activityType, mode]);
+  }, []);
 
   const handleManualSubmit = (e: FormEvent) => {
     e.preventDefault();
