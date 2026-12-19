@@ -192,6 +192,177 @@ export function StudentIdCard({
 
   return (
     <div className="space-y-3">
+      {/* CSS Khusus Cetak: Hanya tampilkan Kartu ID Depan & Belakang */}
+      <style>{`
+        @media print {
+          @page { size: A4 portrait; margin: 12mm; }
+          body * { visibility: hidden !important; }
+          #id-card-print-only,
+          #id-card-print-only * {
+            visibility: visible !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          #id-card-print-only {
+            position: fixed !important;
+            left: 0 !important;
+            top: 0 !important;
+            width: 100% !important;
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            gap: 10mm !important;
+            background: #ffffff !important;
+            padding: 12mm 0 !important;
+            z-index: 999999 !important;
+          }
+          .id-card-cut-guide {
+            padding: 2mm !important;
+            border: 1px dashed #cbd5e1 !important;
+            border-radius: 4.5mm !important;
+            background: #ffffff !important;
+            page-break-inside: avoid !important;
+          }
+          .id-card-sheet {
+            width: 85.6mm !important;
+            min-height: 54mm !important;
+            box-sizing: border-box !important;
+            box-shadow: none !important;
+            border-radius: 3.5mm !important;
+            page-break-inside: avoid !important;
+          }
+        }
+      `}</style>
+
+      {/* Area Cetak Khusus (Hanya Depan & Belakang CR80) */}
+      <div id="id-card-print-only" className="hidden print:flex">
+        {/* Sisi Depan */}
+        <div className="id-card-cut-guide">
+          <div
+            className="id-card-sheet relative overflow-hidden text-white p-3.5"
+            style={{
+              background: `linear-gradient(135deg, ${config.primaryColor} 0%, ${config.secondaryColor} 100%)`,
+            }}
+          >
+            {config.showOrnament && (
+              <svg
+                className="absolute -right-6 -top-6 w-32 h-32 opacity-15 pointer-events-none"
+                viewBox="0 0 120 120"
+                fill="none"
+              >
+                <rect x="28" y="28" width="64" height="64" stroke={config.accentColor} strokeWidth="2.5" />
+                <rect x="28" y="28" width="64" height="64" stroke={config.accentColor} strokeWidth="2.5" transform="rotate(45 60 60)" />
+                <circle cx="60" cy="60" r="22" stroke={config.accentColor} strokeWidth="2" />
+              </svg>
+            )}
+            <div className="relative flex items-center justify-between gap-2 pb-2 border-b border-white/15">
+              <div className="flex items-center gap-2 min-w-0">
+                <img src="/icons/icon-splash.svg" alt="Logo" className="w-6 h-6 object-contain shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold tracking-wide truncate leading-tight">
+                    {config.institutionTitle || "PESANTREN OS"}
+                  </p>
+                  <p className="text-[7px] font-semibold tracking-wider uppercase truncate" style={{ color: config.accentColor }}>
+                    {config.subtitle || "KARTU SANTRI • M08"}
+                  </p>
+                </div>
+              </div>
+              {config.badgeText && (
+                <span className="text-[6.5px] font-semibold px-1.5 py-0.5 rounded-full bg-white/10 border border-white/20 shrink-0">
+                  {config.badgeText}
+                </span>
+              )}
+            </div>
+
+            <div className="relative pt-2.5 flex items-center gap-2.5">
+              <div
+                className="w-16 h-20 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0 border-2"
+                style={{ borderColor: config.accentColor }}
+              >
+                {student.photoUrl ? (
+                  <img src={student.photoUrl} alt={student.full_name} className="w-full h-full object-cover" />
+                ) : (
+                  <span className="text-sm font-bold text-slate-400">{getInitials(student.full_name)}</span>
+                )}
+              </div>
+              <div className="flex-1 min-w-0 space-y-0.5">
+                <p className="text-[7px] uppercase tracking-wider text-white/60 font-semibold">Nama Santri</p>
+                <p className="text-[11px] font-bold leading-tight truncate">{student.full_name}</p>
+                <p className="text-[8.5px] font-mono text-white/90">NIS: <strong>{student.nis}</strong></p>
+                {(config.showClass || config.showDorm) && (
+                  <div className="text-[8px] text-white/85 flex flex-wrap gap-x-2">
+                    {config.showClass && <span>Kelas: <strong>{student.class_name || "-"}</strong></span>}
+                    {config.showDorm && <span>Asrama: <strong>{student.dormitory_room || "-"}</strong></span>}
+                  </div>
+                )}
+                <div className="pt-0.5">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7px] font-bold text-white" style={{ backgroundColor: statusColor }}>
+                    STATUS: {statusUpper}
+                  </span>
+                </div>
+              </div>
+              {config.showQrCode && (
+                <div className="bg-white p-1 rounded-lg shrink-0 self-end">
+                  <img src={qrUrl} alt={`QR ${student.nis}`} className="w-12 h-12 object-contain" />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Sisi Belakang */}
+        <div className="id-card-cut-guide">
+          <div className="id-card-sheet relative overflow-hidden bg-white border border-slate-200">
+            <div
+              className="h-7 flex items-center justify-between px-3 text-white text-[8px] font-semibold tracking-wider uppercase"
+              style={{ backgroundColor: config.primaryColor }}
+            >
+              <span>{config.institutionTitle || "PESANTREN OS"}</span>
+              <span style={{ color: config.accentColor }}>Berlaku s/d: {config.validUntil || "-"}</span>
+            </div>
+            <div className="p-3 space-y-2">
+              {config.showGuardian && (
+                <div>
+                  <p className="text-[8px] font-bold text-primary uppercase tracking-wide border-b border-slate-200 pb-0.5">
+                    Data Wali & Kontak Darurat
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5 pt-1.5 text-[8.5px]">
+                    <div>
+                      <p className="text-[7px] text-slate-400">Nama Wali</p>
+                      <p className="font-semibold text-primary truncate">{student.guardianName || "-"}</p>
+                    </div>
+                    <div>
+                      <p className="text-[7px] text-slate-400">Hubungan</p>
+                      <p className="font-semibold text-primary truncate">{student.guardianRelation || "-"}</p>
+                    </div>
+                    <div>
+                      <p className="text-[7px] text-slate-400">Telepon Darurat</p>
+                      <p className="font-semibold text-primary truncate">{student.guardianPhone || "-"}</p>
+                    </div>
+                    <div>
+                      <p className="text-[7px] text-slate-400">Kota / Alamat</p>
+                      <p className="font-semibold text-primary truncate">{student.origin_city || student.address || "-"}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+              <div className="flex items-end justify-between gap-2 pt-1.5 border-t border-slate-200">
+                {config.showBarcode ? (
+                  <div className="flex items-end gap-[1.5px] h-5">
+                    {bars.map((w, idx) => (
+                      <span key={idx} className="bg-slate-800 inline-block h-full" style={{ width: `${Math.max(1, w - 0.3)}px` }} />
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-[8px] font-mono text-slate-500">NIS {student.nis}</span>
+                )}
+                <p className="text-[7px] text-slate-500 text-right leading-tight max-w-[58%]">{config.footerNote}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Bar Kontrol */}
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
         <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
