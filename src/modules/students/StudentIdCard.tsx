@@ -353,14 +353,8 @@ export function StudentIdCard({
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const qrPayload = JSON.stringify({
-    app: "PESANTREN_OS",
-    nis: student.nis,
-    nama: student.full_name,
-    kelas: student.class_name ?? "-",
-    asrama: student.dormitory_room ?? "-",
-    status: student.status,
-  });
+  const qrOrigin = typeof window !== "undefined" ? window.location.origin : "https://pesantren-os.jidane023.workers.dev";
+  const qrPayload = `${qrOrigin}/verifikasi-santri/${encodeURIComponent(student.nis)}`;
   const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&margin=4&data=${encodeURIComponent(qrPayload)}`;
   const bars = buildBarcodeBars(student.nis || student.id);
   const statusUpper = student.status.toUpperCase();

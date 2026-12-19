@@ -15,6 +15,7 @@ import { StudentPaymentsPage } from "../modules/finance/StudentPaymentsPage";
 import { ReportsPage } from "../modules/reports/ReportsPage";
 import { AnnouncementsPage } from "../modules/announcements/AnnouncementsPage";
 import { StudentsPage } from "../modules/students/StudentsPage";
+import { StudentQrVerifyPage } from "../modules/students/StudentQrVerifyPage";
 import { EducationPage } from "../modules/education/EducationPage";
 import { InventoryPage } from "../modules/inventory/InventoryPage";
 import { HrPage } from "../modules/hr/HrPage";
@@ -241,6 +242,7 @@ export function AppRoutes() {
             }
           />
           <Route path="/modul/santri" element={<StudentsPage />} />
+          <Route path="/verifikasi-santri/:nis" element={<StudentQrVerifyPage />} />
           <Route path="/modul/tata-tertib" element={<RulesPage />} />
           <Route
             path="/modul/pembayaran"

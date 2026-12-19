@@ -8,6 +8,7 @@ import {
   MapPin,
   Phone,
   Plus,
+  QrCode,
   Search,
   Trash2,
   User,
@@ -17,6 +18,7 @@ import {
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../users/AuthContext";
 import { StudentIdCard } from "./StudentIdCard";
+import { QrScannerModal } from "./QrScannerModal";
 
 type StudentStatus = "aktif" | "cuti" | "lulus" | "keluar";
 
@@ -88,6 +90,7 @@ export function StudentsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StudentStatus | "all">("all");
   const [showForm, setShowForm] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
 
   // State Tambah Santri Baru
   const [nis, setNis] = useState("");
@@ -472,6 +475,7 @@ export function StudentsPage() {
         </div>
 
         {canManage && (
+          <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setShowForm((v) => !v)}
@@ -480,6 +484,15 @@ export function StudentsPage() {
             {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             {showForm ? "Tutup Form" : "Tambah Santri"}
           </button>
+          <button
+            type="button"
+            onClick={() => setShowScanner(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold shrink-0"
+          >
+            <QrCode className="w-4 h-4 text-accent" />
+            <span>Scan QR</span>
+          </button>
+          </div>
         )}
       </div>
 
@@ -841,6 +854,8 @@ export function StudentsPage() {
       )}
 
       {/* Modal Detail & Edit Biodata Lengkap + Foto Profil */}
+      {showScanner && <QrScannerModal onClose={() => setShowScanner(false)} />}
+
       {selectedStudent && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div className="bg-white w-full sm:max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200 p-5 space-y-4">
