@@ -1076,6 +1076,89 @@ async function renderCardToPngDataUrl(
   return canvas.toDataURL("image/png");
 }
 
+
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const base64 = dataUrl.split(",")[1] || "";
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function buildSinglePagePdfBlob(jpegBytes: Uint8Array, imgW: number, imgH: number): Blob {
+  // Ukuran CR80 dalam satuan PDF points (1 mm = 72 / 25.4 pt)
+  const ptW = 242.65; // 85.6 mm
+  const ptH = 153.07; // 54.0 mm
+  const enc = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [0];
+  let cursor = 0;
+
+  const push = (data: string | Uint8Array) => {
+    const buf = typeof data === "string" ? enc.encode(data) : data;
+    chunks.push(buf);
+    cursor += buf.length;
+  };
+
+  push("%PDF-1.4\n");
+
+  offsets.push(cursor);
+  push("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+  offsets.push(cursor);
+  push("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
+
+  offsets.push(cursor);
+  push(
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${ptW} ${ptH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+  );
+
+  offsets.push(cursor);
+  push(
+    `4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`
+  );
+  push(jpegBytes);
+  push("\nendstream\nendobj\n");
+
+  const stream = `q ${ptW} 0 0 ${ptH} 0 0 cm /Im0 Do Q`;
+  offsets.push(cursor);
+  push(`5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`);
+
+  const xrefPos = cursor;
+  push(`xref\n0 ${offsets.length}\n`);
+  push("0000000000 65535 f \n");
+  for (let i = 1; i < offsets.length; i++) {
+    push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+  }
+  push(
+    `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`
+  );
+
+  return new Blob(chunks as BlobPart[], { type: "application/pdf" });
+}
+
+async function pngDataUrlToJpegDataUrl(pngUrl: string): Promise<{ url: string; w: number; h: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Canvas tidak tersedia"));
+        return;
+      }
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0);
+      resolve({ url: c.toDataURL("image/jpeg", 0.95), w: c.width, h: c.height });
+    };
+    img.onerror = () => reject(new Error("Gagal mengonversi gambar ke PDF"));
+    img.src = pngUrl;
+  });
+}
+
 export function StudentIdCard({
   student,
   canManage,
@@ -1226,6 +1309,32 @@ export function StudentIdCard({
     }
   };
 
+  const handleDownloadPdf = async (target: "front" | "back") => {
+    const key = target === "front" ? "pdf-front" : "pdf-back";
+    setDownloading(key);
+    setNotice(null);
+    try {
+      const pngUrl = await renderCardToPngDataUrl(target, student, config, qrUrl, logoSrc, bars);
+      const { url: jpegUrl, w, h } = await pngDataUrlToJpegDataUrl(pngUrl);
+      const blob = buildSinglePagePdfBlob(dataUrlToBytes(jpegUrl), w, h);
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = `ID_Card_${student.nis}_${target === "front" ? "Depan" : "Belakang"}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+      setNotice(
+        `File PDF CR80 (${target === "front" ? "Depan" : "Belakang"}) berhasil diunduh.`
+      );
+    } catch {
+      setNotice("Gagal membuat file PDF satuan. Pastikan foto/logo dapat diakses.");
+    } finally {
+      setDownloading(null);
+    }
+  };
+
   return (
     <div className="space-y-3">
       {/* CSS Khusus Cetak CR80 */}
@@ -1346,19 +1455,21 @@ export function StudentIdCard({
         </button>
         <button
           type="button"
-          onClick={() => handlePrintPdf("front")}
-          className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700"
+          onClick={() => void handleDownloadPdf("front")}
+          disabled={downloading !== null}
+          className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 disabled:opacity-60"
         >
           <FileText className="w-3.5 h-3.5 text-amber-700" />
-          <span>PDF Depan</span>
+          <span>{downloading === "pdf-front" ? "Memproses..." : "PDF Depan"}</span>
         </button>
         <button
           type="button"
-          onClick={() => handlePrintPdf("back")}
-          className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700"
+          onClick={() => void handleDownloadPdf("back")}
+          disabled={downloading !== null}
+          className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 disabled:opacity-60"
         >
           <FileText className="w-3.5 h-3.5 text-amber-700" />
-          <span>PDF Belakang</span>
+          <span>{downloading === "pdf-back" ? "Memproses..." : "PDF Belakang"}</span>
         </button>
       </div>
 
