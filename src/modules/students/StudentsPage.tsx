@@ -45,6 +45,7 @@ interface StudentRow {
   photo_path: string | null;
   status: StudentStatus;
   student_guardians?: Array<{
+    guardian_id?: string;
     relationship: string;
     guardians: { full_name: string; phone: string | null } | null;
   }>;
@@ -135,6 +136,9 @@ export function StudentsPage() {
     previous_school: "",
     father_name: "",
     mother_name: "",
+    guardian_name: "",
+    guardian_relationship: "Wali",
+    guardian_phone: "",
     blood_type: "",
     health_notes: "",
     notes: "",
@@ -148,7 +152,7 @@ export function StudentsPage() {
     let query = supabase
       .from("students")
       .select(
-        "id, nis, full_name, nickname, gender, birth_place, birth_date, nik, entry_year, class_name, dormitory_room, origin_city, address, previous_school, father_name, mother_name, blood_type, health_notes, notes, photo_path, status, student_guardians(relationship, guardians(full_name, phone))"
+        "id, nis, full_name, nickname, gender, birth_place, birth_date, nik, entry_year, class_name, dormitory_room, origin_city, address, previous_school, father_name, mother_name, blood_type, health_notes, notes, photo_path, status, student_guardians(guardian_id, relationship, guardians(full_name, phone))"
       )
       .order("full_name");
 
@@ -357,6 +361,9 @@ export function StudentsPage() {
       previous_school: student.previous_school ?? "",
       father_name: student.father_name ?? "",
       mother_name: student.mother_name ?? "",
+      guardian_name: student.student_guardians?.[0]?.guardians?.full_name ?? "",
+      guardian_relationship: student.student_guardians?.[0]?.relationship ?? "Wali",
+      guardian_phone: student.student_guardians?.[0]?.guardians?.phone ?? "",
       blood_type: student.blood_type ?? "",
       health_notes: student.health_notes ?? "",
       notes: student.notes ?? "",
@@ -443,11 +450,46 @@ export function StudentsPage() {
       })
       .eq("id", selectedStudent.id);
 
-    setSavingBio(false);
     if (updErr) {
+      setSavingBio(false);
       setError(`Gagal menyimpan biodata: ${updErr.message}`);
       return;
     }
+
+    // Sinkronkan Data Wali & Hubungan (tampil di belakang ID Card)
+    const gName = editForm.guardian_name.trim();
+    const gRel = editForm.guardian_relationship.trim() || "Wali";
+    const gPhone = editForm.guardian_phone.trim() || null;
+    const existingLink = selectedStudent.student_guardians?.[0];
+
+    if (existingLink?.guardian_id) {
+      if (gName) {
+        await supabase
+          .from("guardians")
+          .update({ full_name: gName, phone: gPhone })
+          .eq("id", existingLink.guardian_id);
+      }
+      await supabase
+        .from("student_guardians")
+        .update({ relationship: gRel })
+        .eq("student_id", selectedStudent.id)
+        .eq("guardian_id", existingLink.guardian_id);
+    } else if (gName) {
+      const { data: newG } = await supabase
+        .from("guardians")
+        .insert({ full_name: gName, phone: gPhone })
+        .select("id")
+        .single();
+      if (newG?.id) {
+        await supabase.from("student_guardians").insert({
+          student_id: selectedStudent.id,
+          guardian_id: newG.id,
+          relationship: gRel,
+        });
+      }
+    }
+
+    setSavingBio(false);
     setEditingBio(false);
     await loadStudents();
   };
@@ -1104,6 +1146,64 @@ export function StudentsPage() {
                       onChange={(e) => setEditForm({ ...editForm, mother_name: e.target.value })}
                       className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200"
                     />
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
+                  <p className="text-[11px] font-bold text-primary">
+                    Data Wali &amp; Kontak Darurat (Tampil di Belakang ID Card)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600">
+                        Nama Wali Santri
+                      </label>
+                      <input
+                        type="text"
+                        value={editForm.guardian_name}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, guardian_name: e.target.value })
+                        }
+                        placeholder="Misal: Jujun Junaedi"
+                        className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600">
+                        Hubungan
+                      </label>
+                      <select
+                        value={editForm.guardian_relationship}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, guardian_relationship: e.target.value })
+                        }
+                        className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                      >
+                        <option value="Ayah">Ayah</option>
+                        <option value="Ibu">Ibu</option>
+                        <option value="Wali">Wali</option>
+                        <option value="Kakek">Kakek</option>
+                        <option value="Nenek">Nenek</option>
+                        <option value="Paman">Paman</option>
+                        <option value="Bibi">Bibi</option>
+                        <option value="Kakak">Kakak</option>
+                        <option value="Saudara">Saudara</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-600">
+                        Telepon Darurat
+                      </label>
+                      <input
+                        type="text"
+                        value={editForm.guardian_phone}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, guardian_phone: e.target.value })
+                        }
+                        placeholder="08xx-xxxx-xxxx"
+                        className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
 
