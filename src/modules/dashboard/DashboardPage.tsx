@@ -28,6 +28,12 @@ import {
 interface WaliChildPaymentSummary {
   studentName: string | null;
   studentPhotoUrl: string | null;
+  studentNis?: string | null;
+  studentClass?: string | null;
+  studentDorm?: string | null;
+  studentStatus?: string | null;
+  studentEntryYear?: number | null;
+  studentOriginCity?: string | null;
   paidMonths: number[];
   unpaidOtherCount: number;
   totalPoints: number;
@@ -174,7 +180,7 @@ export function DashboardPage() {
       if (isWaliOnly && supabase) {
         const { data: stdData } = await supabase
           .from("students")
-          .select("id, full_name, photo_path")
+          .select("id, nis, full_name, class_name, dormitory_room, status, entry_year, origin_city, photo_path")
           .limit(1);
 
         const child = stdData?.[0];
@@ -210,6 +216,12 @@ export function DashboardPage() {
           setWaliSummary({
             studentName: child.full_name,
             studentPhotoUrl,
+            studentNis: child.nis ?? null,
+            studentClass: child.class_name ?? null,
+            studentDorm: child.dormitory_room ?? null,
+            studentStatus: child.status ?? null,
+            studentEntryYear: child.entry_year ?? null,
+            studentOriginCity: child.origin_city ?? null,
             paidMonths: (mRes.data ?? []).filter((r) => (r.year === currentYear && r.month >= 7) || (r.year === currentYear + 1 && r.month <= 6)).map((r) => r.month),
             unpaidOtherCount: (oRes.data ?? []).length,
             totalPoints,
@@ -255,7 +267,13 @@ export function DashboardPage() {
               className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/15 border border-white/25 text-white font-bold text-base flex items-center justify-center overflow-hidden shrink-0"
               title="Lihat / ubah foto profil"
             >
-              {profile?.photoUrl ? (
+              {isWaliOnly && waliSummary.studentPhotoUrl ? (
+                <img
+                  src={waliSummary.studentPhotoUrl}
+                  alt={waliSummary.studentName || displayName}
+                  className="w-full h-full object-cover"
+                />
+              ) : profile?.photoUrl ? (
                 <img
                   src={profile.photoUrl}
                   alt={displayName}
@@ -345,12 +363,40 @@ export function DashboardPage() {
                 </span>
                 <GraduationCap className="w-4 h-4 text-primary shrink-0" />
               </div>
-              <p className="text-base font-bold text-primary font-heading mt-2 truncate">
-                {waliSummary.studentName ?? "Belum Tertaut"}
-              </p>
-              <p className="text-[11px] text-secondary font-semibold mt-1.5">
-                Lihat profil &amp; asrama
-              </p>
+              <div className="flex items-center gap-2.5 mt-2 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                  {waliSummary.studentPhotoUrl ? (
+                    <img
+                      src={waliSummary.studentPhotoUrl}
+                      alt={waliSummary.studentName ?? "Santri"}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-xs font-bold text-slate-500">
+                      {(waliSummary.studentName ?? "S").trim().slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-primary font-heading truncate leading-tight">
+                    {waliSummary.studentName ?? "Belum Tertaut"}
+                  </p>
+                  <p className="text-[10px] text-slate-500 truncate mt-0.5">
+                    {waliSummary.studentNis ? `NIS ${waliSummary.studentNis}` : "NIS -"}
+                    {waliSummary.studentDorm ? ` • ${waliSummary.studentDorm}` : ""}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between gap-1">
+                {waliSummary.studentStatus && (
+                  <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    {waliSummary.studentStatus}
+                  </span>
+                )}
+                <span className="text-[11px] text-secondary font-semibold ml-auto">
+                  Profil →
+                </span>
+              </div>
             </Link>
 
             <Link
