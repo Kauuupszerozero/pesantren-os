@@ -44,6 +44,7 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
     "Kelas Pagi",
   ]);
   const [activityType, setActivityType] = useState("Sholat Subuh");
+  const [attendanceStatus, setAttendanceStatus] = useState<"hadir" | "izin" | "sakit" | "alpha">("hadir");
 
   useEffect(() => {
     if (!supabase) return;
@@ -111,13 +112,13 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
     if (existing?.id) {
       await supabase
         .from("attendance")
-        .update({ status: "hadir", recorded_by: user.id })
+        .update({ status: attendanceStatus, recorded_by: user.id })
         .eq("id", existing.id);
     } else {
       await supabase.from("attendance").insert({
         student_id: std.id,
         activity_type: activityType,
-        status: "hadir",
+        status: attendanceStatus,
         attendance_date: dateStr,
         recorded_by: user.id,
       });
@@ -125,7 +126,7 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
 
     setFeedback({
       type: "ok",
-      text: `Hadir tercatat: ${std.full_name} (${std.nis}) • ${activityType}`,
+      text: `${attendanceStatus.toUpperCase()} tercatat: ${std.full_name} (${std.nis}) • ${activityType}`,
     });
   };
 
@@ -241,6 +242,7 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
           </div>
 
           {mode === "absen" && (
+            <>
             <select
               value={activityType}
               onChange={(e) => setActivityType(e.target.value)}
@@ -252,6 +254,37 @@ export function QrScannerModal({ onClose }: { onClose: () => void }) {
                 </option>
               ))}
             </select>
+
+          <div className="space-y-1.5 mt-2">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+              <span>Status Kehadiran yang Dicatat</span>
+              <span className="text-[10px] text-slate-400">1 ketuk</span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: "hadir", label: "Hadir", active: "bg-[#16866A] border-[#16866A] text-white shadow-sm", dot: "bg-[#16866A]", dotActive: "bg-emerald-200" },
+                  { id: "izin", label: "Izin", active: "bg-amber-600 border-amber-600 text-white shadow-sm", dot: "bg-amber-500", dotActive: "bg-amber-200" },
+                  { id: "sakit", label: "Sakit", active: "bg-sky-600 border-sky-600 text-white shadow-sm", dot: "bg-sky-500", dotActive: "bg-sky-200" },
+                  { id: "alpha", label: "Alpha", active: "bg-red-600 border-red-600 text-white shadow-sm", dot: "bg-red-500", dotActive: "bg-red-200" },
+                ] as const
+              ).map((item) => {
+                const isActive = attendanceStatus === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setAttendanceStatus(item.id)}
+                    className={"py-2 px-1 rounded-xl border text-[11px] font-bold flex flex-col items-center gap-1 transition " + (isActive ? item.active : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50")}
+                  >
+                    <span className={"w-2 h-2 rounded-full " + (isActive ? item.dotActive : item.dot)} />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+            </>
           )}
 
           <div className="relative rounded-2xl overflow-hidden bg-slate-900 aspect-square max-h-60 mx-auto flex items-center justify-center">
