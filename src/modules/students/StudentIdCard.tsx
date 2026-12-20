@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 import {
   CreditCard,
+  Download,
   ImagePlus,
   Printer,
   RotateCcw,
@@ -219,6 +220,7 @@ export function StudentIdCard({
   const [showEditor, setShowEditor] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [downloadingQr, setDownloadingQr] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [config, setConfig] = useState<IdCardDesignConfig>(() => {
     try {
@@ -345,6 +347,30 @@ export function StudentIdCard({
   const handleReset = () => {
     setConfig(DEFAULT_CONFIG);
     setNotice("Desain dikembalikan ke standar. Klik Simpan Desain untuk menerapkan.");
+  };
+
+  const handleDownloadQr = async () => {
+    setDownloadingQr(true);
+    const highResUrl = `https://api.qrserver.com/v1/create-qr-code/?size=512x512&margin=16&data=${encodeURIComponent(qrPayload)}`;
+    const safeName = student.full_name.replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_|_$/g, "");
+    const fileName = `QR-${student.nis}-${safeName || "santri"}.png`;
+    try {
+      const res = await fetch(highResUrl);
+      if (!res.ok) throw new Error("Gagal mengambil gambar QR");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      window.open(highResUrl, "_blank", "noopener,noreferrer");
+    } finally {
+      setDownloadingQr(false);
+    }
   };
 
   const activeLogo = config.logoUrl || "/icons/icon-splash.svg";
@@ -774,6 +800,16 @@ export function StudentIdCard({
               <span>{showEditor ? "Tutup Editor" : "Edit Desain"}</span>
             </button>
           )}
+          <button
+            type="button"
+            disabled={downloadingQr}
+            onClick={() => void handleDownloadQr()}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-semibold disabled:opacity-60"
+            title="Unduh gambar QR Code (PNG 512x512)"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{downloadingQr ? "Mengunduh..." : "Unduh QR"}</span>
+          </button>
           <button
             type="button"
             onClick={() => window.print()}
