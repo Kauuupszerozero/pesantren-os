@@ -250,7 +250,14 @@ export function NotificationsPage() {
     async (lat: number, lon: number) => {
       const [prayerRes, geoRes] = await Promise.all([
         fetch(
-          `https://api.aladhan.com/v1/timings?latitude=${lat}&longitude=${lon}&method=20`
+          (() => {
+            const now = new Date();
+            const dd = String(now.getDate()).padStart(2, "0");
+            const mm = String(now.getMonth() + 1).padStart(2, "0");
+            const yyyy = now.getFullYear();
+            const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Jakarta";
+            return `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${lat}&longitude=${lon}&method=20&timezonestring=${encodeURIComponent(tz)}`;
+          })()
         ),
         fetch(
           `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=id`
