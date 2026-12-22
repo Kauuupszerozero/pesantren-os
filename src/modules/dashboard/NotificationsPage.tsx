@@ -256,7 +256,7 @@ export function NotificationsPage() {
             const mm = String(now.getMonth() + 1).padStart(2, "0");
             const yyyy = now.getFullYear();
             const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Jakarta";
-            return `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${lat}&longitude=${lon}&method=20&timezonestring=${encodeURIComponent(tz)}`;
+            return `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${lat}&longitude=${lon}&method=20&tune=0,3,0,4,3,4,0,3,0&timezonestring=${encodeURIComponent(tz)}`;
           })()
         ),
         fetch(
