@@ -77,3 +77,18 @@ PESANTREN OS menerapkan pembagian akses berbasis peran agar setiap pihak fokus p
 <p align="center">
   <em>Dikembangkan untuk mendukung transformasi digital pesantren menuju pengelolaan yang modern, amanah, dan profesional.</em>
 </p>
+
+---
+
+## ©️ Lisensi & Hak Cipta
+
+**PESANTREN OS** dilindungi oleh hak cipta © 2026 **AlKauuups**. Seluruh hak dilindungi (*All Rights Reserved*).
+
+- Penggunaan aplikasi hanya diperuntukkan bagi lembaga/mitra yang telah memperoleh izin resmi.
+- Dilarang menggandakan, mengubah merek, atau mendistribusikan ulang aplikasi tanpa izin tertulis dari pemegang hak cipta.
+
+Lihat detail lengkap pada file [`LICENSE`](LICENSE).
+
+<p align="center">
+  <sub>© 2026 <strong>PESANTREN OS</strong> • Hak Cipta Dilindungi • Dikembangkan oleh <strong>AlKauuups</strong></sub>
+</p>
