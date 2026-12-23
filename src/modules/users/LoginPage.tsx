@@ -546,7 +546,7 @@ export function LoginPage() {
             &copy; 2026 <strong className="text-primary">PESANTREN OS</strong> &bull; Hak Cipta Dilindungi
           </p>
           <p className="text-[10px] text-slate-400 mt-0.5">
-            Dikembangkan oleh AlKauuups &bull; All Rights Reserved
+            Dikembangkan untuk Pesantren &bull; All Rights Reserved
           </p>
         </footer>
       </div>

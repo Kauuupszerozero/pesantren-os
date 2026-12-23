@@ -327,10 +327,6 @@ export function ProfilePage() {
             <span>Lisensi</span>
             <strong className="text-primary">Proprietary (All Rights Reserved)</strong>
           </div>
-          <div className="flex items-center justify-between gap-2">
-            <span>Pemegang Hak Cipta</span>
-            <strong className="text-primary">AlKauuups</strong>
-          </div>
         </div>
         <p className="pt-2 border-t border-slate-100 text-center text-[10.5px] text-slate-400">
           &copy; 2026 PESANTREN OS &bull; Seluruh Hak Dilindungi
