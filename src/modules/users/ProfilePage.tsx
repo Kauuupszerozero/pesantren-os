@@ -313,6 +313,29 @@ export function ProfilePage() {
           </div>
         )}
       </section>
+
+      <section className="bg-surface rounded-2xl border border-slate-200 p-4 space-y-2.5">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          Tentang Aplikasi &amp; Lisensi
+        </h2>
+        <div className="space-y-1.5 text-xs text-slate-600">
+          <div className="flex items-center justify-between gap-2">
+            <span>Aplikasi</span>
+            <strong className="text-primary">PESANTREN OS</strong>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span>Lisensi</span>
+            <strong className="text-primary">Proprietary (All Rights Reserved)</strong>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span>Pemegang Hak Cipta</span>
+            <strong className="text-primary">AlKauuups</strong>
+          </div>
+        </div>
+        <p className="pt-2 border-t border-slate-100 text-center text-[10.5px] text-slate-400">
+          &copy; 2026 PESANTREN OS &bull; Seluruh Hak Dilindungi
+        </p>
+      </section>
     </div>
   );
 }

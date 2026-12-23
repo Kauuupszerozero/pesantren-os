@@ -540,6 +540,15 @@ export function LoginPage() {
             </>
           )}
         </div>
+
+        <footer className="mt-5 text-center text-[11px] text-slate-500 leading-relaxed">
+          <p>
+            &copy; 2026 <strong className="text-primary">PESANTREN OS</strong> &bull; Hak Cipta Dilindungi
+          </p>
+          <p className="text-[10px] text-slate-400 mt-0.5">
+            Dikembangkan oleh AlKauuups &bull; All Rights Reserved
+          </p>
+        </footer>
       </div>
     </div>
   );
